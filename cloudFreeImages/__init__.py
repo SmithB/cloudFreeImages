@@ -1,112 +1,80 @@
-"""ItsLive Cloud-Free Scene Finder.
+"""Find cloud-free Landsat and Sentinel-2 scenes over ice using ITS_LIVE.
 
-Use ItsLive feature-tracking success as a proxy for cloud-free conditions
-in Landsat and Sentinel-2 optical imagery.
+ITS_LIVE feature tracking only produces a match where both source images
+showed real ground, which makes match coverage a proxy for clear sky.  The
+proxy leaks, though: a match can lock onto something that is not the ice
+surface, and those matches are what let an obviously cloudy scene score
+well.  So every matched pixel is also tested against the ITS_LIVE velocity
+composite — a credible match has to describe a plausible surface velocity,
+smooth and close to the long-term mean.  See :mod:`cloudFreeImages.quality`.
 
 Quickstart
 ----------
-    from itslive_cloudfree import search
+::
 
-    results = search(
-        bbox=(-102.0, -76.0, -99.0, -74.0),   # Pine Island Glacier
-        start_date="2019-10-01",
-        end_date="2020-03-31",
-    )
+    from cloudFreeImages import ROI, pair_quality, scene_clearance
 
-    for r in results[:10]:
-        print(r.scene_id, r.cloud_free_score)
+    roi = ROI(bbox=(-1_618_886, -296_925, -1_569_486, -241_379), crs=3031)
+    pq = pair_quality(roi, start="2019-09-01", end="2019-10-30")
+    scenes = scene_clearance(pq).scenes
 
-Optional enrichment with official eo:cloud_cover metadata::
+    scenes.head(10)[["platform", "date", "match_frac", "clear_frac", "credibility"]]
 
-    from itslive_cloudfree import search
-    from itslive_cloudfree.enrich import enrich_cloud_cover
-
-    results = enrich_cloud_cover(search(...))
+Data access
+-----------
+Everything is read straight from the ITS_LIVE datacubes and composites in
+``s3://its-live-data`` (us-west-2).  Running in that region, an ROI-sized
+window costs seconds and the per-pair metadata for a whole 100 km tile
+about a second.  Nothing is downloaded to disk.
 """
 
 from __future__ import annotations
 
-from datetime import datetime
-from typing import Optional
+from .catalog import CubeRef, find_cubes
+from .crs_utils import CRSInput, bbox_to_wgs84, transform_bbox
+from .cube import Cube, select_pairs, split_granule
+from .export import Results, load_results, save_results
+from .quality import PairQuality, QualityParams, pair_quality
+from .reference import Reference
+from .roi import ROI, ROIGrid, make_grid
+from .scene_parser import parse_scene_id
+from .scenes import (
+    DT_BANDS,
+    AcquisitionClearance,
+    BandCoverage,
+    SceneClearance,
+    acquisition_clearance,
+    dt_band_coverage,
+    scene_clearance,
+)
 
-from .crs_utils import CRSInput, transform_bbox, bbox_to_wgs84
-from .results import SceneResult, to_dataframe, to_geojson, to_csv
-from .stac_client import search_granules
-from .scorer import score_scenes
-from .coverage import score_date_path_groups, DatePathGroup
+__version__ = "0.2.0"
 
 __all__ = [
-    "search",
-    "search_granules",
-    "score_scenes",
-    "score_date_path_groups",
-    "DatePathGroup",
-    "SceneResult",
-    "to_dataframe",
-    "to_geojson",
-    "to_csv",
+    "ROI",
+    "ROIGrid",
+    "make_grid",
+    "find_cubes",
+    "CubeRef",
+    "Cube",
+    "select_pairs",
+    "split_granule",
+    "Reference",
+    "pair_quality",
+    "PairQuality",
+    "QualityParams",
+    "scene_clearance",
+    "SceneClearance",
+    "acquisition_clearance",
+    "AcquisitionClearance",
+    "dt_band_coverage",
+    "BandCoverage",
+    "DT_BANDS",
+    "parse_scene_id",
+    "save_results",
+    "load_results",
+    "Results",
     "transform_bbox",
     "bbox_to_wgs84",
+    "CRSInput",
 ]
-
-
-def search(
-    bbox: tuple[float, float, float, float],
-    start_date: datetime | str,
-    end_date: datetime | str,
-    *,
-    bbox_crs: CRSInput = "EPSG:4326",
-    optical_only: bool = True,
-    max_dt_days: Optional[int] = None,
-    min_valid_pixels: Optional[float] = 30.0,
-    max_granules: Optional[int] = None,
-) -> list[SceneResult]:
-    """Find cloud-free optical scenes over a geographic area and time range.
-
-    Searches the ItsLive STAC catalog for feature-tracking granule pairs,
-    then ranks every unique scene by how often it appears in successful
-    pairs and how high its valid-pixel fraction is.
-
-    Parameters
-    ----------
-    bbox:
-        ``(min_x, min_y, max_x, max_y)`` in *bbox_crs* units.
-    start_date, end_date:
-        Search window.  ``datetime`` objects or ISO-8601 strings
-        (``'YYYY-MM-DD'`` is accepted).
-    bbox_crs:
-        CRS of *bbox*.  Accepts an integer EPSG code (e.g. ``3031``) or a
-        string (e.g. ``"EPSG:3031"``).  Defaults to ``"EPSG:4326"``
-        (WGS-84 lon/lat).  Requires ``pyproj`` when a non-WGS84 CRS is
-        given: ``pip install 'itslive-cloudfree[download]'``.
-    optical_only:
-        Exclude Sentinel-1 SAR granules (default ``True``).  SAR is
-        unaffected by cloud so its pair frequency tells us nothing about
-        cloud cover.
-    max_dt_days:
-        Discard pairs separated by more than this many days.
-    min_valid_pixels:
-        Discard pairs with fewer valid pixels than this percentage (default 30).
-    max_granules:
-        Cap the number of granules fetched (useful for quick exploratory
-        queries; ``None`` means fetch everything).
-
-    Returns
-    -------
-    list[SceneResult]
-        Scenes sorted by ``cloud_free_score`` descending (most cloud-free
-        first).  Returns an empty list if no optical granules were found.
-    """
-    granules = list(
-        search_granules(
-            bbox=bbox,
-            start_date=start_date,
-            end_date=end_date,
-            bbox_crs=bbox_crs,
-            optical_only=optical_only,
-            max_dt_days=max_dt_days,
-            min_valid_pixels=min_valid_pixels,
-            max_items=max_granules,
-        )
-    )
-    return score_scenes(granules)

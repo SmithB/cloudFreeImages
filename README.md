@@ -1,2 +1,204 @@
 # cloudFreeImages
-Code to find cloud-free images in the cloud
+
+Find cloud-free Landsat and Sentinel-2 scenes over ice sheets, using ITS_LIVE
+feature-tracking results as the evidence.
+
+## The idea, and its failure mode
+
+ITS_LIVE only reports a match where **both** source images showed real ground,
+so match coverage is a proxy for clear sky. The proxy leaks: a match can lock
+onto something that is not the ice surface, and those matches are what let an
+obviously cloudy scene score well on coverage alone.
+
+The fix is to ask a second question of every matched pixel — *does the offset
+it implies describe a plausible surface velocity?* Real ice motion is smooth
+and close to the ITS_LIVE velocity composite; a bad match is neither. Two
+tests, both in metres of displacement so short- and long-interval pairs are
+judged alike:
+
+- **bias** — how far the pair's displacement sits from the composite's. Catches
+  whole-field offsets: co-registration failures, or a match that tracked a
+  coherently drifting cloud deck rather than the surface.
+- **scatter** — the same residual after subtracting its local 5×5 average. A
+  smooth field (real flow, real acceleration, a uniform mis-registration)
+  leaves nothing behind; incoherent matches do. This is the part a plausible
+  velocity pattern cannot fake.
+
+A pixel counts as credible when it has a real match and passes both.
+
+## Usage
+
+```python
+from cloudFreeImages import ROI, pair_quality, scene_clearance
+
+roi = ROI(bbox=(-1_618_886, -296_925, -1_569_486, -241_379), crs=3031)
+
+pq = pair_quality(roi, start="2019-09-01", end="2019-10-30", max_dt_days=96)
+sc = scene_clearance(pq, min_partners=2)
+
+sc.scenes[["platform", "date", "match_frac", "clear_frac", "credibility"]].head()
+```
+
+`match_frac` is what a coverage-only approach measures; `clear_frac` is what
+survives the velocity tests; `credibility` is their ratio. A well-covered scene
+with low credibility is the signature of an image whose matches are not
+describing the ice surface.
+
+### Overpasses, not granules
+
+A scene ID names a *granule*, and one satellite pass arrives as several:
+consecutive Landsat rows down a path, adjacent MGRS tiles of one Sentinel-2
+datatake. The siblings show up as extra low-scoring rows on the same date, and
+because `clear_frac` is a fraction of the whole ROI, a granule covering half of
+it cannot score above about 0.5 however clear the sky was.
+
+```python
+from cloudFreeImages import acquisition_clearance
+
+ac = acquisition_clearance(pq, min_partners=2, scenes=sc)
+ac.acquisitions[["platform", "date", "n_scenes", "n_partners", "clear_frac"]].head()
+```
+
+This runs the same partner vote one level up rather than unioning granule
+verdicts after the fact: both sides of every pair are mapped to their overpass,
+all the granule pairs joining two overpasses become a single mask, and that
+counts as one vote from one partner. So evidence pools across siblings — a
+pixel seen through row 114 in one pair and row 113 in another has been vouched
+for twice — while two granules of one *partner* pass count once, since they are
+nearly the same image and cannot corroborate each other.
+
+At `min_partners=1` both levels give identical masks. `scene_ids` is ready to
+hand to `downloader.download_scenes_mosaic`, and passing `scenes=sc` adds the
+`gain` over the best single granule.
+
+### Short repeats and long intervals cover different ground
+
+A scene is only ever judged through its pairs, and smooth, uncrevassed ice
+decorrelates over a long interval — it is matched only on short repeats. So
+`clear_frac` is also reported per separation band (`clear_frac_short`,
+`clear_frac_long`), and the ROI-wide version is
+
+```python
+from cloudFreeImages import dt_band_coverage
+
+dt_band_coverage(pq).table   # n_pairs, matched/credible union, credible_only
+```
+
+`credible_only` is what dropping a band would cost. Over Pine Island Glacier in
+Sept–Oct 2019 the two bands reach a similar amount of the ROI (98% against 95%)
+but not the same ground: 3.6% of it is credible only on short repeats against
+0.9% only on long ones, and the short band's residuals are the *tighter* of the
+two. Compared against the 80–96 day pairs alone the short-only share is 13%.
+The pairs most likely to be filtered out on the assumption that fast ice needs a
+long interval are the ones doing the work.
+
+### Saving a result, and checking it by eye
+
+Scoring an ROI is minutes of S3 reads; looking at the answer is the part that
+gets repeated. `save_results` writes the tables, the mask stacks and the grid
+to one compressed `.npz` — a few hundred kB — so anything that only needs to
+*look* at an assessment opens it in a second:
+
+```python
+from cloudFreeImages import save_results, load_results
+
+save_results("results/pig_2019.npz", acquisitions=ac, scenes=sc, roi=roi,
+             start="2019-09-01", end="2019-10-30")   # plus any provenance
+
+res = load_results("results/pig_2019.npz")
+res.acquisitions.mask_for(res.acquisitions.acquisitions.index[0])
+```
+
+`cloudFreeImages.visual` then turns downloaded bands into a stretched RGBA
+composite, lets you draw polygons on it with the mouse (`%matplotlib widget`),
+and — the part that makes drawing worth it — reports what the algorithm claimed
+inside each one:
+
+```python
+stats = polygon_stats(drawer.polygons, {"clear": mask}, ac.mask_extent)
+```
+
+Polygons save as ordinary lon/lat GeoJSON, so QGIS can draw or read them too.
+
+## Notebooks
+
+| notebook | what it does |
+|---|---|
+| `pine_island_glacier_example.ipynb` | the method end to end, and saves its result |
+| `visual_check.ipynb` | mosaics the top overpasses and puts the verdict on the imagery, for marking up by hand |
+
+## Data access
+
+Everything is read straight from the ITS_LIVE archive on S3
+(`s3://its-live-data`, us-west-2) — the 100 km Zarr datacubes and their annual
+velocity composites. Nothing is downloaded to disk, and no STAC query is
+needed: a cube's one-dimensional variables already describe every pair that
+overlaps it, and cost about a second to read in full.
+
+Run this in **us-west-2** if you can. Out of region it still works, but every
+read crosses the internet.
+
+### What the cube chunking implies
+
+The 3-D variables are chunked `(all_times, 10, 10)`. The cost of a read is
+therefore set by the **area** requested, not by how many dates you ask for:
+widening the time window is nearly free, widening the ROI is not. `pair_quality`
+is built around this — it reads the ROI once, in tiles sized to a memory
+budget, and scores every pair from each tile.
+
+## Install
+
+Conda is the practical route, because the imagery downloader needs the
+`osgeo` GDAL bindings and pip cannot install those without matching system
+libraries:
+
+```bash
+mamba env create -f environment.yml -p ~/envs/cloudfree
+~/envs/cloudfree/bin/python -m pip install -e . --no-deps
+~/envs/cloudfree/bin/python -m ipykernel install --user \
+    --name cloudfree --display-name "cloudFreeImages"
+```
+
+Pip alone is enough for the core analysis, which needs no GDAL:
+
+```bash
+pip install -e '.[viz]'
+```
+
+> **On JupyterHub**, install into persistent storage (`~/envs/...`), not the
+> base environment at `/srv/conda`. That one lives on the container overlay
+> and is discarded whenever the server restarts, which leaves a stale
+> `cloudFreeImages.egg-info/` behind in the repo — enough for `pip show` to
+> report the package as installed while importing it still fails.
+
+## Layout
+
+| module | role |
+|---|---|
+| `roi.py` | the ROI and the ITS_LIVE 120 m grid it is sampled on |
+| `catalog.py` | which datacubes and composites cover an ROI |
+| `cube.py` | opening cubes; the per-pair table; windowed reads |
+| `reference.py` | reference velocity from the annual composites |
+| `quality.py` | the per-pixel credibility tests — the core of the method |
+| `scenes.py` | pair verdicts aggregated to scenes, separation bands, and overpasses |
+| `export.py` | saving a finished assessment to one file, and reading it back |
+| `visual.py` | RGB composites, hand-drawn polygons, and scoring them against the masks |
+| `downloader.py` | windowed COG reads of the source imagery, to check results by eye |
+| `usgs_login.py` | EarthData cookies, needed only for Landsat L1 downloads |
+| `scene_parser.py`, `crs_utils.py` | scene ID parsing, CRS helpers |
+
+### The previous design, and why it went
+
+Before v0.2 the package queried STAC for ITS_LIVE granules, downloaded each
+one, and scored scenes on coverage alone (`coverage.py`, `scorer.py`,
+`stac_client.py`, `enrich.py`, `cli.py`, `results.py` — removed, still in git
+history). Reading the datacubes directly replaces all of it, and is both
+faster and less code.
+
+One defect from that design is worth remembering: when a granule covered only
+part of the bbox, `coverage.py` pasted its coverage window into the
+**top-left corner** of the ROI grid rather than at its true position, so
+scenes were credited with clear sky where they had never imaged. The
+mismatch was routine, not rare — the old code snapped the grid to multiples
+of 120 m + 60, while the real ITS_LIVE grid is phased differently. This is
+the likeliest reason obviously cloudy scenes used to rank well.

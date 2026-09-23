@@ -1,10 +1,10 @@
-"""Unit tests for itslive_cloudfree.crs_utils."""
+"""Unit tests for cloudFreeImages.crs_utils."""
 
 import pytest
 
 pytest.importorskip("pyproj", reason="pyproj not installed")
 
-from itslive_cloudfree.crs_utils import transform_bbox, bbox_to_wgs84
+from cloudFreeImages.crs_utils import transform_bbox, bbox_to_wgs84
 
 
 class TestTransformBbox:

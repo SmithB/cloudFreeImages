@@ -1,9 +1,9 @@
-"""Unit tests for itslive_cloudfree.scene_parser."""
+"""Unit tests for cloudFreeImages.scene_parser."""
 
 import pytest
 from datetime import datetime, timezone
 
-from itslive_cloudfree.scene_parser import (
+from cloudFreeImages.scene_parser import (
     parse_scene_id,
     is_optical,
     OPTICAL_PLATFORMS,
@@ -45,6 +45,14 @@ class TestLandsatParser:
     def test_invalid_returns_none(self):
         assert parse_scene_id("not_a_valid_scene_id") is None
 
+    def test_a_wrong_hint_does_not_defeat_the_parse(self):
+        """Cross-platform pairs hand each scene the *partner's* platform."""
+        sid = "S2B_MSIL1C_20191024T125309_N0208_R138_T14CMB_20191024T160414"
+        result = parse_scene_id(sid, "LC08")
+        assert result is not None
+        assert result.platform == "S2B"
+        assert result.tile == "14CMB"
+
 
 class TestSentinel2Parser:
     def test_s2a(self):
@@ -73,6 +81,31 @@ class TestSentinel1Parser:
         assert result.acquisition_date == datetime(2020, 12, 31, tzinfo=timezone.utc)
         assert result.path_row is None
         assert result.tile is None
+
+
+class TestAcquisitionKey:
+    """One overpass, several granules — the key has to collapse them."""
+
+    def test_landsat_rows_of_one_path_share_a_key(self):
+        a = parse_scene_id("LC08_L1GT_231114_20191024_20191030_02_T2")
+        b = parse_scene_id("LC08_L1GT_231113_20191024_20191030_02_T2")
+        assert a.acquisition_key == b.acquisition_key == "LC08 2019-10-24 p231"
+
+    def test_a_different_path_is_a_different_overpass(self):
+        a = parse_scene_id("LC08_L1GT_231114_20191024_20191030_02_T2")
+        b = parse_scene_id("LC08_L1GT_229114_20191024_20191030_02_T2")
+        assert a.acquisition_key != b.acquisition_key
+
+    def test_sentinel2_tiles_of_one_datatake_share_a_key(self):
+        a = parse_scene_id("S2B_MSIL1C_20191024T125309_N0208_R138_T14CMB_20191024T160414")
+        b = parse_scene_id("S2B_MSIL1C_20191024T125309_N0208_R138_T13CES_20191024T160414")
+        assert a.datatake == "20191024T125309"
+        assert a.acquisition_key == b.acquisition_key == "S2B 20191024T125309"
+
+    def test_two_passes_on_one_day_stay_apart(self):
+        a = parse_scene_id("S2B_MSIL1C_20191024T125309_N0208_R138_T14CMB_20191024T160414")
+        b = parse_scene_id("S2B_MSIL1C_20191024T142739_N0208_R010_T14CMB_20191024T160414")
+        assert a.acquisition_key != b.acquisition_key
 
 
 class TestOpticalClassification:

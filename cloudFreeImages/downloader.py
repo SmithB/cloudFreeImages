@@ -1,9 +1,10 @@
 """Download and crop optical scenes to a bounding box.
 
-Each cloud-free :class:`~itslive_cloudfree.results.SceneResult` carries a
-scene ID that can be looked up in the Element84 Earth Search STAC catalog.
-Once the COG asset URLs are resolved, rasterio is used to do a windowed
-read so only the pixels that fall within the requested bbox are downloaded.
+Scenes are named by the IDs that index
+:attr:`~cloudFreeImages.scenes.SceneClearance.scenes`, and those IDs can be
+looked up in the Element84 Earth Search STAC catalog.  Once the COG asset
+URLs are resolved, rasterio is used to do a windowed read so only the pixels
+that fall within the requested bbox are downloaded.
 
 Supported sensors
 -----------------
@@ -33,7 +34,7 @@ from pyproj import CRS
 from rasterio.windows import from_bounds
 
 from .crs_utils import CRSInput, transform_bbox
-from .results import SceneResult
+from .scene_parser import ParsedScene, parse_scene_id
 
 logger = logging.getLogger(__name__)
 
@@ -222,21 +223,44 @@ def _find_stac_item(scene_id: str, platform: str):
 _DEFAULT_COOKIE_FILE = Path.home() / ".usgs_landsat_cookies.txt"
 
 
-def _apply_cookie_config() -> None:
-    """Set GDAL_HTTP_COOKIEFILE/COOKIEJAR if a cookie file is available.
+def _cookie_file() -> Optional[str]:
+    """Locate the USGS session cookies, if there are any.
 
     Checks (in order):
     1. The ``GDAL_HTTP_COOKIEFILE`` environment variable.
-    2. The default cookie file written by ``itslive-usgs-login``.
+    2. The default cookie file written by ``cloudfreeimages-usgs-login``.
+    """
+    import os
+    return os.environ.get("GDAL_HTTP_COOKIEFILE") or (
+        str(_DEFAULT_COOKIE_FILE) if _DEFAULT_COOKIE_FILE.exists() else None
+    )
 
-    This is needed when calling ``gdal.Warp`` directly because GDAL config
+
+def _gdal_http_options() -> dict[str, str]:
+    """GDAL/rasterio options for reading source imagery over HTTP.
+
+    Landsat L1 assets live behind USGS LandsatLook and need ERS session
+    cookies; without them the server returns its HTML login page, which GDAL
+    reports as a parse error rather than an authentication failure.
+    Sentinel-2 comes from a public bucket and needs no credentials.
+    """
+    opts = {"AWS_NO_SIGN_REQUEST": "YES"}
+    cookie_file = _cookie_file()
+    if cookie_file:
+        opts["GDAL_HTTP_COOKIEFILE"] = cookie_file
+        opts["GDAL_HTTP_COOKIEJAR"] = cookie_file
+        logger.debug("Using USGS cookie file: %s", cookie_file)
+    return opts
+
+
+def _apply_cookie_config() -> None:
+    """Push the cookie settings into the global GDAL config.
+
+    Needed when calling :func:`gdal.Warp` directly, because GDAL config
     options set in the OS environment may not be inherited by a running
     Jupyter kernel.
     """
-    import os
-    cookie_file = os.environ.get("GDAL_HTTP_COOKIEFILE") or (
-        str(_DEFAULT_COOKIE_FILE) if _DEFAULT_COOKIE_FILE.exists() else None
-    )
+    cookie_file = _cookie_file()
     if cookie_file:
         gdal.SetConfigOption("GDAL_HTTP_COOKIEFILE", cookie_file)
         gdal.SetConfigOption("GDAL_HTTP_COOKIEJAR", cookie_file)
@@ -272,7 +296,7 @@ def _crop_band(
     ValueError
         If the requested bbox does not intersect the image extent.
     """
-    with rasterio.Env(AWS_NO_SIGN_REQUEST="YES"), rasterio.open(href) as src:
+    with rasterio.Env(**_gdal_http_options()), rasterio.open(href) as src:
         window = from_bounds(*bbox_native, transform=src.transform)
         # Clip to the actual image extent so a bbox that only partially
         # overlaps the scene still produces a valid (smaller) output tile.
@@ -306,8 +330,17 @@ def _crop_band(
 # Public API                                                           #
 # ------------------------------------------------------------------ #
 
+def _as_parsed(scene: "ParsedScene | str") -> ParsedScene:
+    """Accept either a scene ID string or an object carrying one."""
+    scene_id = scene if isinstance(scene, str) else scene.scene_id
+    parsed = parse_scene_id(scene_id)
+    if parsed is None:
+        raise ValueError(f"Cannot parse scene ID {scene_id!r}")
+    return parsed
+
+
 def download_scene(
-    scene: SceneResult,
+    scene: "ParsedScene | str",
     bbox: tuple[float, float, float, float],
     bbox_crs: CRSInput = 4326,
     bands: Optional[list[str]] = None,
@@ -319,8 +352,9 @@ def download_scene(
     Parameters
     ----------
     scene:
-        A :class:`~itslive_cloudfree.results.SceneResult` as returned by
-        :func:`~itslive_cloudfree.search`.
+        A scene ID — as indexes
+        :attr:`~cloudFreeImages.scenes.SceneClearance.scenes` — or any
+        object carrying a ``scene_id`` attribute.
     bbox:
         ``(min_x, min_y, max_x, max_y)`` in *bbox_crs* units.
     bbox_crs:
@@ -341,15 +375,17 @@ def download_scene(
     Bands that could not be found in the catalog are omitted.
     """
     out_dir = Path(out_dir)
-    bands = bands or _DEFAULT_BANDS.get(scene.platform, ["red", "green", "blue"])
-    labels = _BAND_LABELS.get(scene.platform, bands)
+    parsed = _as_parsed(scene)
+    scene_id, platform = parsed.scene_id, parsed.platform
+    bands = bands or _DEFAULT_BANDS.get(platform, ["red", "green", "blue"])
+    labels = _BAND_LABELS.get(platform, bands)
     band_label = dict(zip(bands, labels))
 
     # 1. Look up the scene in Earth Search.
-    item = _find_stac_item(scene.scene_id, scene.platform)
+    item = _find_stac_item(scene_id, platform)
     if item is None:
         raise LookupError(
-            f"Scene {scene.scene_id!r} not found in Earth Search or USGS LandsatLook."
+            f"Scene {scene_id!r} not found in Earth Search or USGS LandsatLook."
         )
 
     # 2. Determine the native CRS of the image (from the STAC item).
@@ -375,18 +411,18 @@ def download_scene(
         asset = item.assets.get(band)
         if asset is None:
             logger.warning("Band %r not found in assets for %s; skipping",
-                           band, scene.scene_id)
+                           band, scene_id)
             continue
 
         label = band_label.get(band, band)
-        dst_path = out_dir / f"{scene.scene_id}_{label}.tif"
+        dst_path = out_dir / f"{scene_id}_{label}.tif"
 
         if skip_existing and dst_path.exists():
             logger.info("Skipping existing file %s", dst_path)
             written[band] = dst_path
             continue
 
-        logger.info("Downloading %s band %s → %s", scene.scene_id, band, dst_path)
+        logger.info("Downloading %s band %s → %s", scene_id, band, dst_path)
         _crop_band(asset.href, bbox_native, dst_path)
         written[band] = dst_path
 
@@ -394,7 +430,7 @@ def download_scene(
 
 
 def download_scenes(
-    scenes: list[SceneResult],
+    scenes: "list[ParsedScene | str]",
     bbox: tuple[float, float, float, float],
     bbox_crs: CRSInput = 4326,
     bands: Optional[list[str]] = None,
@@ -410,7 +446,8 @@ def download_scenes(
     Parameters
     ----------
     scenes:
-        Ordered list of scenes (e.g. the top-N from :func:`~itslive_cloudfree.search`).
+        Ordered scene IDs (e.g. the top-N of
+        :attr:`~cloudFreeImages.scenes.SceneClearance.scenes`).
     bbox:
         ``(min_x, min_y, max_x, max_y)`` in *bbox_crs* units.
     bbox_crs:
@@ -426,6 +463,7 @@ def download_scenes(
     subset = scenes[:max_scenes] if max_scenes else scenes
 
     for scene in subset:
+        scene_id = scene if isinstance(scene, str) else scene.scene_id
         try:
             band_paths = download_scene(
                 scene,
@@ -435,17 +473,17 @@ def download_scenes(
                 out_dir=out_dir,
                 skip_existing=skip_existing,
             )
-            results[scene.scene_id] = band_paths
+            results[scene_id] = band_paths
         except LookupError as exc:
             logger.warning("%s", exc)
         except Exception as exc:
-            logger.warning("Failed to download %s: %s", scene.scene_id, exc)
+            logger.warning("Failed to download %s: %s", scene_id, exc)
 
     return results
 
 
 def download_scenes_mosaic(
-    scenes: list[SceneResult],
+    scenes: "list[ParsedScene | str]",
     bbox: tuple[float, float, float, float],
     bbox_crs: CRSInput = 4326,
     dst_crs: CRSInput = 3031,
@@ -496,13 +534,14 @@ def download_scenes_mosaic(
     bbox_dst = transform_bbox(bbox, bbox_crs, dst_crs_obj)
 
     # Resolve STAC items for all scenes.
-    scene_items: list[tuple[SceneResult, object]] = []
+    scene_items: list[tuple[ParsedScene, object]] = []
     for scene in scenes:
-        item = _find_stac_item(scene.scene_id, scene.platform)
+        parsed = _as_parsed(scene)
+        item = _find_stac_item(parsed.scene_id, parsed.platform)
         if item is None:
-            logger.warning("Scene %s not found, skipping", scene.scene_id)
+            logger.warning("Scene %s not found, skipping", parsed.scene_id)
             continue
-        scene_items.append((scene, item))
+        scene_items.append((parsed, item))
 
     if not scene_items:
         return {}

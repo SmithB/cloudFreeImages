@@ -49,6 +49,29 @@ class ParsedScene:
     acquisition_date: datetime
     path_row: Optional[str]  # 'PPP/RRR' for Landsat
     tile: Optional[str]      # MGRS tile for Sentinel-2
+    datatake: Optional[str] = None  # 'YYYYMMDDTHHMMSS' start time for Sentinel
+
+    @property
+    def acquisition_key(self) -> str:
+        """Identifier of the *overpass* this scene was cut from.
+
+        One satellite pass is delivered as several granules — consecutive
+        Landsat rows down a path, adjacent MGRS tiles of one Sentinel-2
+        datatake — and they share a single view of the sky.  Grouping on
+        this key puts those siblings back together, which is the unit a
+        question like "could I have got a clear image of this ROI on date
+        D" is really about.
+
+        Landsat has no acquisition time in its ID, but path plus date
+        identifies the pass; Sentinel's datatake timestamp is identical
+        across the tiles of one pass and differs between passes.
+        """
+        if self.path_row:
+            return (f"{self.platform} {self.acquisition_date:%Y-%m-%d} "
+                    f"p{self.path_row.split('/')[0]}")
+        if self.datatake:
+            return f"{self.platform} {self.datatake}"
+        return self.scene_id
 
 
 # ------------------------------------------------------------------ #
@@ -91,7 +114,7 @@ def _parse_landsat(scene_id: str) -> Optional[ParsedScene]:
 _S2_RE = re.compile(
     r"^(?P<platform>S2[AB])_"
     r"[A-Z0-9]+_"                         # level (MSIL1C, MSIL2A)
-    r"(?P<acq>\d{8})T\d{6}_"             # YYYYMMDD
+    r"(?P<datatake>(?P<acq>\d{8})T\d{6})_"  # start time, shared by a pass
     r"N\d{4}_"                            # baseline
     r"R\d{3}_"                            # relative orbit
     r"T(?P<tile>[A-Z0-9]{5})_"           # MGRS tile
@@ -111,6 +134,7 @@ def _parse_sentinel2(scene_id: str) -> Optional[ParsedScene]:
         acquisition_date=acq,
         path_row=None,
         tile=m.group("tile"),
+        datatake=m.group("datatake"),
     )
 
 
@@ -123,7 +147,7 @@ _S1_RE = re.compile(
     r"^(?P<platform>S1[ABC])_"
     r"[A-Z_]+_"                          # mode (IW_SLC__, EW_SLC__, …)
     r"\w+_"                              # polarisation
-    r"(?P<acq>\d{8})T\d{6}_"           # YYYYMMDD
+    r"(?P<datatake>(?P<acq>\d{8})T\d{6})_"  # start time
     r"\d{8}T\d{6}_"                     # stop time
     r"\d+_\w+_\w+"                      # orbit / datatake / checksum
     r"$"
@@ -141,6 +165,7 @@ def _parse_sentinel1(scene_id: str) -> Optional[ParsedScene]:
         acquisition_date=acq,
         path_row=None,
         tile=None,
+        datatake=m.group("datatake"),
     )
 
 
@@ -152,25 +177,27 @@ def parse_scene_id(scene_id: str, platform_hint: str = "") -> Optional[ParsedSce
     """Parse a scene ID string into a :class:`ParsedScene`.
 
     *platform_hint* is the ``platform`` field from the STAC item properties
-    and is used to select the right parser when the ID format alone is
-    ambiguous.  Pass an empty string if not available.
+    and is used to pick the likely parser first.  It is only a hint: a wrong
+    one costs a little time, not a parse, because every parser is tried
+    before giving up.  Callers holding a hint for a *different* image — the
+    other half of a cross-platform ITS_LIVE pair, say — are better off
+    passing an empty string.
 
     Returns ``None`` if the ID cannot be parsed.
     """
-    # Dispatch by platform hint first (fast path), then by ID prefix.
     ph = platform_hint.upper()
+    if ph.startswith(("LC", "LE", "LT", "LO")):
+        first = _parse_landsat
+    elif ph.startswith("S2"):
+        first = _parse_sentinel2
+    elif ph.startswith("S1"):
+        first = _parse_sentinel1
+    else:
+        first = None
 
-    if ph.startswith("LC") or ph.startswith("LE") or ph.startswith("LT"):
-        return _parse_landsat(scene_id)
-
-    if ph.startswith("S2"):
-        return _parse_sentinel2(scene_id)
-
-    if ph.startswith("S1"):
-        return _parse_sentinel1(scene_id)
-
-    # No hint — try each parser in order.
-    for parser in (_parse_landsat, _parse_sentinel2, _parse_sentinel1):
+    for parser in (first, _parse_landsat, _parse_sentinel2, _parse_sentinel1):
+        if parser is None:
+            continue
         result = parser(scene_id)
         if result is not None:
             return result
