@@ -216,3 +216,13 @@ __marimo__/
 
 # Streamlit
 .streamlit/secrets.toml
+
+# cached texture stacks (large)
+notebooks/results/stack_2019_20/stack_*.pkl
+
+# FFT spectral test: large arrays, rebuilt by notebooks/fft_stack_*.py and fft_landsat_stack.py
+notebooks/results/spectral_fft/spectra.npz
+notebooks/results/spectral_fft/classify.npz
+notebooks/results/spectral_fft/itslive_clearance.pkl
+notebooks/results/spectral_fft_landsat/classify.npz
+.ipynb_checkpoints/

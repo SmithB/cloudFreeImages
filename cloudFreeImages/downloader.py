@@ -10,7 +10,8 @@ Supported sensors
 -----------------
 * Landsat 8 / 9 (LC08, LC09) — collection ``landsat-c2-l1``
 * Landsat 7 (LE07) — collection ``landsat-c2-l1``
-* Sentinel-2 A/B (S2A, S2B) — collection ``sentinel-2-l2a``
+* Sentinel-2 A/B (S2A, S2B) — L1C from the public Google Cloud bucket
+  (``sentinel-2-l2a`` from Earth Search on request)
 
 Default bands downloaded
 ------------------------
@@ -22,8 +23,12 @@ Default bands downloaded
 
 from __future__ import annotations
 
+import contextlib
 import logging
+import shutil
+import tempfile
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Optional
 
 import rasterio
@@ -41,6 +46,7 @@ logger = logging.getLogger(__name__)
 
 _EARTH_SEARCH_URL = "https://earth-search.aws.element84.com/v1"
 _USGS_STAC_URL = "https://landsatlook.usgs.gov/stac-server"
+_S2_L1C_BUCKET = "gcp-public-data-sentinel-2"
 
 # Maps ItsLive platform → Earth Search collection names to try (in order).
 # Note: Earth Search only carries landsat-c2-l2 (L1 was dropped); L1/L1GT scenes
@@ -121,6 +127,50 @@ def _s2_earth_search_candidates(scene_id: str) -> list[tuple[str, str]]:
     ]
 
 
+def _s2_l1c_item(scene_id: str):
+    """Return an item-like object for the top-of-atmosphere (L1C) product.
+
+    The JPEG2000 files sit in the public Google Cloud bucket under the full
+    ESA product name, so no catalog is needed: one listing call finds the
+    granule directory.  Only the originally processed baselines are there;
+    a reprocessed product (``N0500``) returns ``None``.
+
+    L1C is preferred over Earth Search L2A because the L2A surface
+    reflectance is unreliable over ice: the reprocessed baseline imprints
+    scene-classification patches and flattens thin-cloud texture.
+    """
+    import requests
+
+    parts = scene_id.split("_")
+    if len(parts) < 6 or parts[1] != "MSIL1C":
+        return None
+    tile = parts[5].lstrip("T")                     # e.g. "14CMB"
+    prefix = f"tiles/{tile[:2]}/{tile[2]}/{tile[3:]}/{scene_id}.SAFE/GRANULE/"
+    try:
+        resp = requests.get(
+            f"https://storage.googleapis.com/storage/v1/b/{_S2_L1C_BUCKET}/o",
+            params={"prefix": prefix, "matchGlob": "**/IMG_DATA/*.jp2",
+                    "fields": "items(name)"},
+            timeout=60,
+        )
+        resp.raise_for_status()
+    except Exception as exc:
+        logger.debug("L1C listing failed for %s: %s", scene_id, exc)
+        return None
+    by_band = {obj["name"][-7:-4]: obj["name"] for obj in resp.json().get("items", [])}
+    assets = {
+        name: SimpleNamespace(
+            href=f"https://storage.googleapis.com/{_S2_L1C_BUCKET}/{by_band[label]}")
+        for name, label in zip(_DEFAULT_BANDS["S2B"], _BAND_LABELS["S2B"])
+        if label in by_band
+    }
+    if not assets:
+        return None
+    # MGRS latitude bands C-M are south of the equator.
+    epsg = (32700 if tile[2] < "N" else 32600) + int(tile[:2])
+    return SimpleNamespace(id=scene_id, assets=assets, properties={"proj:epsg": epsg})
+
+
 # ------------------------------------------------------------------ #
 # Asset lookup                                                         #
 # ------------------------------------------------------------------ #
@@ -145,9 +195,19 @@ def _landsat_path_row_date(scene_id: str) -> Optional[tuple[str, str, str]]:
     return path, row, date_str
 
 
-def _find_stac_item(scene_id: str, platform: str):
-    """Return a pystac Item for *scene_id*, or None if not found."""
+def _find_stac_item(scene_id: str, platform: str, s2_level: str = "L1C"):
+    """Return a pystac Item for *scene_id*, or None if not found.
+
+    Sentinel-2 defaults to the top-of-atmosphere product (see
+    :func:`_s2_l1c_item`); ``s2_level="L2A"`` selects Earth Search instead.
+    """
     import pystac_client
+
+    if platform in ("S2A", "S2B") and s2_level == "L1C":
+        item = _s2_l1c_item(scene_id)
+        if item is None:
+            logger.warning("Scene %s has no L1C product in the public bucket", scene_id)
+        return item
 
     client = pystac_client.Client.open(_EARTH_SEARCH_URL)
 
@@ -236,6 +296,20 @@ def _cookie_file() -> Optional[str]:
     )
 
 
+def _cookie_jar() -> str:
+    """A per-process file for GDAL to write refreshed cookies into.
+
+    GDAL rewrites its cookie *jar* after every request.  Pointing the jar at
+    the login file itself let concurrent downloads — and any request that
+    came back unauthorised — overwrite the saved session with an empty one,
+    silently logging the user out.  The login file is only ever read.
+    """
+    import os
+    import tempfile
+
+    return str(Path(tempfile.gettempdir()) / f"cloudfree_cookiejar_{os.getpid()}.txt")
+
+
 def _gdal_http_options() -> dict[str, str]:
     """GDAL/rasterio options for reading source imagery over HTTP.
 
@@ -248,7 +322,7 @@ def _gdal_http_options() -> dict[str, str]:
     cookie_file = _cookie_file()
     if cookie_file:
         opts["GDAL_HTTP_COOKIEFILE"] = cookie_file
-        opts["GDAL_HTTP_COOKIEJAR"] = cookie_file
+        opts["GDAL_HTTP_COOKIEJAR"] = _cookie_jar()
         logger.debug("Using USGS cookie file: %s", cookie_file)
     return opts
 
@@ -263,7 +337,7 @@ def _apply_cookie_config() -> None:
     cookie_file = _cookie_file()
     if cookie_file:
         gdal.SetConfigOption("GDAL_HTTP_COOKIEFILE", cookie_file)
-        gdal.SetConfigOption("GDAL_HTTP_COOKIEJAR", cookie_file)
+        gdal.SetConfigOption("GDAL_HTTP_COOKIEJAR", _cookie_jar())
         logger.debug("Using USGS cookie file: %s", cookie_file)
 
 
@@ -278,6 +352,53 @@ def _to_gdal_path(href: str) -> str:
     if href.startswith("s3://"):
         return f"/vsis3/{href[5:]}"
     return href
+
+
+# ------------------------------------------------------------------ #
+# Whole-file fetch for JPEG2000                                        #
+# ------------------------------------------------------------------ #
+
+def _fetch_whole(href: str, dst: Path) -> None:
+    import requests
+
+    for attempt in range(3):
+        try:
+            with requests.get(href, stream=True, timeout=600) as resp:
+                resp.raise_for_status()
+                with open(dst, "wb") as f:
+                    for chunk in resp.iter_content(1 << 22):
+                        f.write(chunk)
+            return
+        except Exception as exc:
+            logger.warning("Download of %s failed (attempt %d): %s", href, attempt + 1, exc)
+            if attempt == 2:
+                raise
+
+
+@contextlib.contextmanager
+def _local_copies(hrefs: list[str]):
+    """Yield *hrefs* with remote JPEG2000 files replaced by local copies.
+
+    Sentinel-2 L1C JP2s carry no index of where a tile or resolution level
+    sits, so a window or overview read over HTTP ends up fetching the whole
+    file in hundreds of small sequential requests (64 s for a 124 MB band).
+    One GET of the file takes a few seconds.  COGs are left remote.  The
+    copies live in a temporary directory that is removed on exit.
+    """
+    remote = [h for h in hrefs if h.startswith(("http://", "https://")) and h.lower().endswith(".jp2")]
+    if not remote:
+        yield list(hrefs)
+        return
+    from concurrent.futures import ThreadPoolExecutor
+
+    work = Path(tempfile.mkdtemp(prefix="cloudfree_jp2_"))
+    try:
+        local = {h: work / f"{i}.jp2" for i, h in enumerate(remote)}
+        with ThreadPoolExecutor(4) as pool:
+            list(pool.map(lambda h: _fetch_whole(h, local[h]), remote))
+        yield [str(local[h]) if h in local else h for h in hrefs]
+    finally:
+        shutil.rmtree(work, ignore_errors=True)
 
 
 # ------------------------------------------------------------------ #
@@ -296,7 +417,8 @@ def _crop_band(
     ValueError
         If the requested bbox does not intersect the image extent.
     """
-    with rasterio.Env(**_gdal_http_options()), rasterio.open(href) as src:
+    with _local_copies([href]) as (src_path,), \
+            rasterio.Env(**_gdal_http_options()), rasterio.open(src_path) as src:
         window = from_bounds(*bbox_native, transform=src.transform)
         # Clip to the actual image extent so a bbox that only partially
         # overlaps the scene still produces a valid (smaller) output tile.
@@ -346,6 +468,7 @@ def download_scene(
     bands: Optional[list[str]] = None,
     out_dir: str | Path = ".",
     skip_existing: bool = True,
+    s2_level: str = "L1C",
 ) -> dict[str, Path]:
     """Download one scene cropped to *bbox* and return a dict of band→path.
 
@@ -368,6 +491,10 @@ def download_scene(
     skip_existing:
         When ``True`` (default), skip a band if its output file already
         exists.
+    s2_level:
+        ``"L1C"`` (default) reads Sentinel-2 top-of-atmosphere reflectance
+        from the public Google Cloud bucket; ``"L2A"`` reads the Earth
+        Search surface-reflectance product, which is unreliable over ice.
 
     Returns
     -------
@@ -382,7 +509,7 @@ def download_scene(
     band_label = dict(zip(bands, labels))
 
     # 1. Look up the scene in Earth Search.
-    item = _find_stac_item(scene_id, platform)
+    item = _find_stac_item(scene_id, platform, s2_level)
     if item is None:
         raise LookupError(
             f"Scene {scene_id!r} not found in Earth Search or USGS LandsatLook."
@@ -491,6 +618,7 @@ def download_scenes_mosaic(
     resolution: Optional[float] = None,
     out_dir: str | Path = ".",
     skip_existing: bool = True,
+    s2_level: str = "L1C",
 ) -> dict[str, Path]:
     """Download, mosaic, and reproject multiple scenes in one GDAL warp pass.
 
@@ -521,6 +649,10 @@ def download_scenes_mosaic(
         Directory where output GeoTIFFs are written.
     skip_existing:
         Skip a band if its output file already exists.
+    s2_level:
+        ``"L1C"`` (default) reads Sentinel-2 top-of-atmosphere reflectance
+        from the public Google Cloud bucket; ``"L2A"`` reads the Earth
+        Search surface-reflectance product, which is unreliable over ice.
 
     Returns
     -------
@@ -537,7 +669,7 @@ def download_scenes_mosaic(
     scene_items: list[tuple[ParsedScene, object]] = []
     for scene in scenes:
         parsed = _as_parsed(scene)
-        item = _find_stac_item(parsed.scene_id, parsed.platform)
+        item = _find_stac_item(parsed.scene_id, parsed.platform, s2_level)
         if item is None:
             logger.warning("Scene %s not found, skipping", parsed.scene_id)
             continue
@@ -577,48 +709,60 @@ def download_scenes_mosaic(
                 logger.warning("Band %r not found in %s, skipping scene",
                                band, scene.scene_id)
                 continue
-            hrefs.append(_to_gdal_path(asset.href))
+            hrefs.append(asset.href)
 
         if not hrefs:
             continue
 
-        # Read the nodata value from the first source so GDAL can mask edge
-        # pixels during warping and stamp the value into the output metadata.
-        gdal.SetConfigOption("AWS_NO_SIGN_REQUEST", "YES")
-        gdal.SetConfigOption("GDAL_DISABLE_READDIR_ON_OPEN", "EMPTY_DIR")
-        _apply_cookie_config()
-        _src_ds = gdal.Open(hrefs[0])
-        src_nodata = (
-            _src_ds.GetRasterBand(1).GetNoDataValue()
-            if _src_ds is not None else None
-        )
-        _src_ds = None
-        if src_nodata is None:
-            src_nodata = 0  # conventional nodata for Landsat and Sentinel-2
+        with _local_copies(hrefs) as local:
+            srcs = [_to_gdal_path(h) for h in local]
+            # Read the nodata value from the first source so GDAL can mask edge
+            # pixels during warping and stamp the value into the output metadata.
+            gdal.SetConfigOption("AWS_NO_SIGN_REQUEST", "YES")
+            gdal.SetConfigOption("GDAL_DISABLE_READDIR_ON_OPEN", "EMPTY_DIR")
+            _apply_cookie_config()
+            _src_ds = gdal.Open(srcs[0])
+            src_nodata = (
+                _src_ds.GetRasterBand(1).GetNoDataValue()
+                if _src_ds is not None else None
+            )
+            _src_ds = None
+            if src_nodata is None:
+                src_nodata = 0  # conventional nodata for Landsat and Sentinel-2
 
-        warp_opts = gdal.WarpOptions(
-            format="GTiff",
-            outputBounds=bbox_dst,          # (minX, minY, maxX, maxY) in dst_crs
-            dstSRS=dst_crs_wkt,
-            xRes=resolution,
-            yRes=resolution,
-            srcNodata=src_nodata,
-            dstNodata=src_nodata,
-            resampleAlg="bilinear",
-            creationOptions=["COMPRESS=DEFLATE", "TILED=YES"],
-            multithread=True,
-        )
+            warp_opts = gdal.WarpOptions(
+                format="GTiff",
+                outputBounds=bbox_dst,          # (minX, minY, maxX, maxY) in dst_crs
+                dstSRS=dst_crs_wkt,
+                xRes=resolution,
+                yRes=resolution,
+                srcNodata=src_nodata,
+                dstNodata=src_nodata,
+                resampleAlg="bilinear",
+                creationOptions=["COMPRESS=DEFLATE", "TILED=YES"],
+                multithread=True,
+            )
 
-        logger.info("Warping %d source(s) → %s", len(hrefs), out_path)
-        try:
-            result = gdal.Warp(str(out_path), hrefs, options=warp_opts)
-        except Exception as exc:
-            logger.warning("gdal.Warp failed for band %s: %s", band, exc)
-            continue
-        if result is None:
-            logger.warning("gdal.Warp returned None for band %s", band)
-            continue
-        result = None  # close dataset
+            logger.info("Warping %d source(s) → %s", len(hrefs), out_path)
+            # Warp into a temporary file: a read that fails part-way leaves a
+            # truncated GeoTIFF, which skip_existing would later take for done.
+            tmp_path = out_path.with_suffix(".part.tif")
+            result = None
+            for attempt in range(3):
+                try:
+                    result = gdal.Warp(str(tmp_path), srcs, options=warp_opts)
+                except Exception as exc:
+                    logger.warning("gdal.Warp failed for band %s (attempt %d): %s",
+                                   band, attempt + 1, exc)
+                    result = None
+                if result is not None:
+                    break
+            if result is None:
+                logger.warning("gdal.Warp gave no output for band %s", band)
+                tmp_path.unlink(missing_ok=True)
+                continue
+            result = None  # close dataset
+            tmp_path.replace(out_path)
 
         written[band] = out_path
 

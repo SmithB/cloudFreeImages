@@ -1,0 +1,10 @@
+il: 161 overpasses, 3,961,719 cells; correlation 0.961; same verdict at 0.3: 0.936; red clean / B01 not: 0.021; B01 clean / red not: 0.043; clean share red 0.217, B01 0.240
+   2017-18: same verdict 0.888, correlation 0.913, cells 79,708
+   2018-19: same verdict 0.938, correlation 0.972, cells 1,422,120
+   2019-20: same verdict 0.950, correlation 0.964, cells 1,774,708
+   2020-21: same verdict 0.902, correlation 0.921, cells 685,183
+all: 161 overpasses, 5,632,033 cells; correlation 0.843; same verdict at 0.3: 0.897; red clean / B01 not: 0.042; B01 clean / red not: 0.061; clean share red 0.212, B01 0.231
+   2017-18: same verdict 0.800, correlation 0.767, cells 328,516
+   2018-19: same verdict 0.927, correlation 0.937, cells 1,463,659
+   2019-20: same verdict 0.931, correlation 0.860, cells 2,012,976
+   2020-21: same verdict 0.853, correlation 0.703, cells 1,826,882
