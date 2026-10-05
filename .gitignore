@@ -225,4 +225,7 @@ notebooks/results/spectral_fft/spectra.npz
 notebooks/results/spectral_fft/classify.npz
 notebooks/results/spectral_fft/itslive_clearance.pkl
 notebooks/results/spectral_fft_landsat/classify.npz
+notebooks/results/spectral_fft_landsat/classify_vouched.npz
 .ipynb_checkpoints/
+notebooks/results/spectral_fft/classify_vouched.npz
+notebooks/results/spectral_fft*/velocity_epoch.npz
