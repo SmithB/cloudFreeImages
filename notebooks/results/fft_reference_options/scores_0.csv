@@ -1,0 +1,4 @@
+variant,grouping,metric,auc_il_2017,ref_cells_2017,auc_il_2018,ref_cells_2018,auc_il_2019,ref_cells_2019,auc_il_2020,ref_cells_2020,auc_il_all,auc_hand_2017,auc_hand_2018,auc_hand_2019,auc_hand_2020,auc_hand
+season | rms,season,rms,0.4743,44538,0.6990,45080,0.7139,45450,0.6682,44999,0.6926,0.7487,0.9122,0.8260,0.7338,0.7964
+season | rms - scene offset,season,rms - scene offset,0.5479,44538,0.7067,45080,0.6973,45450,0.6867,44999,0.6990,0.8336,0.9454,0.9134,0.8259,0.8694
+season | shape,season,shape,0.5794,44538,0.7430,45080,0.7099,45450,0.6970,44999,0.7226,0.7680,0.9303,0.8755,0.6935,0.8071

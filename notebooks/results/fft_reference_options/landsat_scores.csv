@@ -1,0 +1,7 @@
+reference,metric,ref_cells_in_footprint,auc_il_S2,clean_S2,auc_il_Landsat,clean_Landsat
+S2 only,rms,10917,0.7039,0.0275,,
+Landsat only,rms,10913,,,0.7616,0.0327
+S2 + Landsat,rms,10917,0.6956,0.0268,0.7588,0.0328
+S2 only,rms - scene offset,10917,0.6865,0.0320,,
+Landsat only,rms - scene offset,10913,,,0.7556,0.0378
+S2 + Landsat,rms - scene offset,10917,0.6712,0.0321,0.7563,0.0377

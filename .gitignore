@@ -230,3 +230,6 @@ notebooks/results/spectral_fft_landsat/classify_vouched.npz
 notebooks/results/spectral_fft/classify_vouched.npz
 notebooks/results/spectral_fft*/velocity_epoch.npz
 notebooks/results/fft_window_test/*.npz
+notebooks/results/fft_reference_options/landsat_spectra.npz
+notebooks/results/fft_reference_options/landsat_dep_*.npz
+notebooks/results/fft_reference_options/departures_*.npz
