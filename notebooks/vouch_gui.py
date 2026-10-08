@@ -301,11 +301,13 @@ class VouchTool:
     green and the vetoes in magenta.
 
     Vouch modes act inside the region: click a patch (toggles the connected
-    orange/green patch under the cursor), click a cell, or lasso.  Veto modes act
-    anywhere the image has data: click a cell, click a patch (the connected
-    cells departing > THR from the unfiltered reference), or lasso.  Patches
-    stop at the edge of the current view, so zoom in to keep them small.  Clicks and
-    lassos work on either panel.  "plot spectrum" arms the next click to show
+    orange/green patch under the cursor), click a cell, or draw a polygon.  Veto
+    modes act anywhere the image has data: click a cell, click a patch (the
+    connected cells departing > THR from the unfiltered reference), or draw a
+    polygon.  Patches stop at the edge of the current view, so zoom in to keep
+    them small.  Polygon modes: each click adds a corner; double-click or "apply
+    polygon" closes it and acts on every cell whose centre is inside; "undo
+    corner" and "cancel polygon" fix mistakes.  Clicks work on either panel.  "plot spectrum" arms the next click to show
     that cell's spectra in an inset (it follows the cell when you change image);
     "clear spectra" removes it.  The matplotlib toolbar's zoom and pan work as
     usual (deactivate them to draw).
@@ -315,7 +317,6 @@ class VouchTool:
         import ipywidgets as W
         import matplotlib.pyplot as plt
         from matplotlib.ticker import FuncFormatter
-        from matplotlib.widgets import LassoSelector
 
         self.v = v
         if names is None:
@@ -328,6 +329,8 @@ class VouchTool:
         self._spec_cell = None                  # epoch (r, c) whose spectra are shown
         self._spec_artists = []
         self._inset = None
+        self._poly = []                         # polygon corners clicked so far (image-frame m)
+        self._poly_artists = []
 
         with plt.ioff():
             self.fig, (self.ax, self.ax2) = plt.subplots(1, 2, figsize=(13, 6.3), sharex=True, sharey=True,
@@ -351,17 +354,13 @@ class VouchTool:
             ax.set_xlabel("x (km, EPSG:3031)")
         self.ax.set_ylabel("y (km)")
         self.fig.canvas.mpl_connect("button_press_event", self._on_click)
-        self.lassos = [LassoSelector(ax, self._on_lasso, props=dict(color=col, lw=1.5))
-                       for ax, col in [(self.ax, "#0b0b0b"), (self.ax2, "#ffffff")]]
-        for la in self.lassos:
-            la.set_active(False)
 
         self.w_pick = W.Dropdown(options=[(self._label(i), j) for j, i in enumerate(self.order)],
                                  layout=W.Layout(width="330px"))
         self.w_prev = W.Button(description="◀ prev", layout=W.Layout(width="80px"))
         self.w_next = W.Button(description="next ▶", layout=W.Layout(width="80px"))
-        self.w_mode = W.ToggleButtons(options=["vouch patch", "vouch cell", "lasso vouch", "lasso un-vouch",
-                                               "veto patch", "veto cell", "lasso veto", "lasso un-veto"],
+        self.w_mode = W.ToggleButtons(options=["vouch patch", "vouch cell", "polygon vouch", "polygon un-vouch",
+                                               "veto patch", "veto cell", "polygon veto", "polygon un-veto"],
                                       style=dict(button_width="105px"))
         self.w_all = W.Button(description="vouch all here", button_style="success")
         self.w_none = W.Button(description="clear vouches", button_style="warning")
@@ -373,15 +372,20 @@ class VouchTool:
         self.w_prev.on_click(lambda _: self._step(-1))
         self.w_next.on_click(lambda _: self._step(1))
         self.w_pick.observe(lambda ch: self._goto(ch["new"]), names="value")
-        self.w_mode.observe(lambda ch: [la.set_active(ch["new"].startswith("lasso")) for la in self.lassos],
-                            names="value")
+        self.w_mode.observe(lambda ch: self._cancel_polygon(), names="value")
+        self.w_apply = W.Button(description="apply polygon", button_style="info")
+        self.w_undo = W.Button(description="undo corner")
+        self.w_cancel = W.Button(description="cancel polygon")
+        self.w_apply.on_click(lambda _: self._apply_polygon())
+        self.w_undo.on_click(lambda _: self._undo_corner())
+        self.w_cancel.on_click(lambda _: self._cancel_polygon())
         self.w_all.on_click(lambda _: self._set_all(True))
         self.w_none.on_click(lambda _: self._set_all(False))
         self.w_unveto.on_click(lambda _: self._clear_vetoes())
-        self.w_spec.observe(lambda ch: self._arm_spectrum(ch["new"]), names="value")
         self.w_unspec.on_click(lambda _: self._clear_spectra())
         self.ui = W.VBox([W.HBox([self.w_prev, self.w_pick, self.w_next, self.w_all, self.w_none, self.w_unveto]),
-                          W.HBox([self.w_mode, self.w_spec, self.w_unspec]), self.w_status, self.fig.canvas])
+                          W.HBox([self.w_mode, self.w_spec, self.w_unspec]),
+                          W.HBox([self.w_apply, self.w_undo, self.w_cancel]), self.w_status, self.fig.canvas])
         self._draw_image()
 
     # ---- display -----------------------------------------------------------
@@ -401,6 +405,7 @@ class VouchTool:
 
     def _draw_image(self):
         i, v = self.i, self.v
+        self._cancel_polygon(draw=False)        # corners are in the old image's frame
         if i not in self._img:
             self._img[i] = read_gray(v.files[i])
         a, e, lo, hi = self._img[i]
@@ -496,9 +501,14 @@ class VouchTool:
                     self._plot_spectrum(*rc)
                     self.w_spec.value = False
             return
-        if self.w_mode.value.startswith("lasso"):
-            return
         if self.fig.canvas.toolbar is not None and getattr(self.fig.canvas.toolbar, "mode", ""):
+            return
+        if self.w_mode.value.startswith("polygon"):
+            if ev.dblclick:                     # its first click already added this corner
+                self._apply_polygon()
+            else:
+                self._poly.append((ev.xdata, ev.ydata))
+                self._draw_polygon()
             return
         rc = self._nearest_cell(ev.xdata, ev.ydata)
         if rc is None:
@@ -517,15 +527,43 @@ class VouchTool:
         self.v.hand[self.i][cells] = not self.v.hand[self.i][rc]
         self._changed()
 
-    def _on_lasso(self, verts):
+    # ---- polygons ----------------------------------------------------------
+    def _draw_polygon(self, draw=True):
+        for a in self._poly_artists:
+            a.remove()
+        self._poly_artists = []
+        if self._poly:
+            x, y = np.array(self._poly).T
+            col = "#d10d8c" if "veto" in self.w_mode.value else "#1baf7a"
+            for ax in (self.ax, self.ax2):
+                self._poly_artists += ax.plot(x, y, "-o", color=col, ms=5, lw=1.5, mfc="white")
+                if len(x) >= 3:                 # dashed closing edge
+                    self._poly_artists += ax.plot([x[-1], x[0]], [y[-1], y[0]], "--", color=col, lw=1)
+        if draw:
+            self.fig.canvas.draw_idle()
+
+    def _undo_corner(self):
+        if self._poly:
+            self._poly.pop()
+            self._draw_polygon()
+
+    def _cancel_polygon(self, draw=True):
+        self._poly = []
+        self._draw_polygon(draw)
+
+    def _apply_polygon(self):
+        """Set (or unset) the current mode's label on every cell whose image-frame centre is inside."""
         from matplotlib.path import Path as MPath
+        if len(self._poly) < 3 or not self.w_mode.value.startswith("polygon"):
+            return
         X, Y = self.v.image_xy(self.i)
-        inside = MPath(verts).contains_points(np.c_[X.ravel(), Y.ravel()]).reshape(X.shape)
+        inside = MPath(self._poly).contains_points(np.c_[X.ravel(), Y.ravel()]).reshape(X.shape)
         mode = self.w_mode.value
+        self._cancel_polygon(draw=False)
         if "veto" in mode:
-            self.v.set_veto(self.i, inside & self.v.vetoable(self.i), mode == "lasso veto")
+            self.v.set_veto(self.i, inside & self.v.vetoable(self.i), mode == "polygon veto")
         else:
-            self.v.hand[self.i][inside & self.v.togglable(self.i)] = mode == "lasso vouch"
+            self.v.hand[self.i][inside & self.v.togglable(self.i)] = mode == "polygon vouch"
         self._changed()
 
     def _click_veto(self, rc):
@@ -548,11 +586,6 @@ class VouchTool:
         self._changed()
 
     # ---- spectra -----------------------------------------------------------
-    def _arm_spectrum(self, on):
-        lasso = self.w_mode.value.startswith("lasso")
-        for la in self.lassos:
-            la.set_active(lasso and not on)
-
     def _clear_spectra(self):
         for a in self._spec_artists:
             a.remove()
