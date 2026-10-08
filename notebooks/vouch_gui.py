@@ -331,6 +331,7 @@ class VouchTool:
         self._inset = None
         self._poly = []                         # polygon corners clicked so far (image-frame m)
         self._poly_artists = []
+        self._note = ""                         # what the last polygon did, shown in the status line
 
         with plt.ioff():
             self.fig, (self.ax, self.ax2) = plt.subplots(1, 2, figsize=(13, 6.3), sharex=True, sharey=True,
@@ -406,6 +407,7 @@ class VouchTool:
     def _draw_image(self):
         i, v = self.i, self.v
         self._cancel_polygon(draw=False)        # corners are in the old image's frame
+        self._note = ""
         if i not in self._img:
             self._img[i] = read_gray(v.files[i])
         a, e, lo, hi = self._img[i]
@@ -454,7 +456,8 @@ class VouchTool:
             f" &middot; <span style='color:#d90d8c'>vetoed {n_veto} ({n_veto_il} of them ITS_LIVE-vouched)</span><br>"
             f"season {yr}-{(yr + 1) % 100:02d} ({np.sum(v.season == yr)} overpasses): {cov['region']} cells had "
             f"fewer than {v.min_vouchers} vouchers ({cov['reachable']} with data in at least {v.min_vouchers} "
-            f"images); <b>{cov['still_open']}</b> still have too few &middot; saved to {v.path}")
+            f"images); <b>{cov['still_open']}</b> still have too few &middot; saved to {v.path}"
+            + (f"<br><i>{self._note}</i>" if self._note else ""))
 
     # ---- navigation --------------------------------------------------------
     def _step(self, d):
@@ -560,10 +563,25 @@ class VouchTool:
         inside = MPath(self._poly).contains_points(np.c_[X.ravel(), Y.ravel()]).reshape(X.shape)
         mode = self.w_mode.value
         self._cancel_polygon(draw=False)
+        v, i = self.v, self.i
+        inside &= v.valid[i]
         if "veto" in mode:
-            self.v.set_veto(self.i, inside & self.v.vetoable(self.i), mode == "polygon veto")
+            on = mode == "polygon veto"
+            n = int((inside & (v.veto[i] != on)).sum())
+            v.set_veto(i, inside, on)
+            self._note = f"last polygon: {'vetoed' if on else 'un-vetoed'} {n} of {int(inside.sum())} cells with data"
         else:
-            self.v.hand[self.i][inside & self.v.togglable(self.i)] = mode == "polygon vouch"
+            on = mode == "polygon vouch"
+            tog = inside & v.togglable(i)
+            n = int((tog & (v.hand[i] != on)).sum())
+            v.hand[i][tog] = on
+            skip = [(int((inside & v.il_vouched[i] & ~v.veto[i]).sum()), "already ITS_LIVE-vouched"),
+                    (int((inside & v.veto[i]).sum()), "vetoed (un-veto them first)"),
+                    (int((inside & ~v.region_of(i) & ~v.il_vouched[i] & ~v.veto[i]).sum()),
+                     "outside the region (enough vouchers already)")]
+            self._note = (f"last polygon: {'vouched' if on else 'un-vouched'} {n} of {int(inside.sum())} cells "
+                          f"with data; skipped " + ", ".join(f"{k} {why}" for k, why in skip if k) if any(k for k, _ in skip)
+                          else f"last polygon: {'vouched' if on else 'un-vouched'} {n} of {int(inside.sum())} cells with data")
         self._changed()
 
     def _click_veto(self, rc):
