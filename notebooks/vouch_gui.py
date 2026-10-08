@@ -256,17 +256,28 @@ def low_cloud_names(tiers=TIERS, max_tier=2, sensor="LC08"):
     return list(t.name), {r.name: f"tier {r.tier}, clean {r.clean_share:.2f}" for r in t.itertuples()}
 
 
-def low_cloud_by_departure(v: Vouches, min_clean=0.5):
+def low_cloud_by_departure(v: Vouches, min_clean=0.5, seasons=None):
     """Stacks without a tiering (S2): images whose share of cells with departure < THR
-    from the unfiltered per-season reference is at least *min_clean*, and their labels."""
+    from the unfiltered per-season reference is at least *min_clean*, and their labels.
+
+    *seasons* (start years) limits the list.  The label's "open" count is the cells still
+    short of vouchers where this image has data, looks clear (departure < THR) and isn't
+    already counted, i.e. where a vouch would help.
+    """
+    n = v.counts()
     names, info = [], {}
     for i in np.argsort(v.dates):
+        if seasons is not None and v.season[i] not in seasons:
+            continue
         cl, il = v.clean_share(i), v.il_share(i)
         if cl >= min_clean:
+            s = v.sidx[i]
+            still = v.region[s] & (n[s] < v.min_vouchers)
+            help_ = still & v.valid[i] & (v.dep[i] < THR) & ~v.hand[i] & ~v.veto[i] & ~v.il_vouched[i]
             nm = v.names[i]
             names.append(nm)
             info[nm] = (f"{v.season[i]}-{(v.season[i] + 1) % 100:02d}, clean {cl:.2f}, "
-                        f"ITS_LIVE {'-' if np.isnan(il) else f'{il:.2f}'}")
+                        f"ITS_LIVE {'-' if np.isnan(il) else f'{il:.2f}'}, open {int(help_.sum()):,}")
     return names, info
 
 
