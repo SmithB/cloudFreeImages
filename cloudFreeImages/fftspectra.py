@@ -12,7 +12,8 @@ Geometry, with ``N_LW`` the largest scale in pixels:
 
 - scales ``2, 4, ..., N_LW`` px; band *b* holds wavelengths ``[s_b, 2 s_b)``;
 - the window is ``N = 2 N_LW`` px, and output cells are ``dec = N / 4`` px
-  apart;
+  apart (the CLI's spacing; pass ``dec`` to keep a finer grid with a larger
+  window);
 - output cell ``k`` is the window covering input pixels
   ``[k dec - N/2, k dec + N/2)``, so its centre lies at pixel edge
   ``k dec``; the output grid is offset by ``-dec/2`` px, as the CLI's is.
@@ -44,25 +45,25 @@ class FFTGeometry:
     bins: np.ndarray         # (n_bands, N, N//2+1) bool
 
 
-def geometry(n_lw: int) -> FFTGeometry:
+def geometry(n_lw: int, dec: int | None = None) -> FFTGeometry:
     from surfStats.scaleMap import az_lambda, hanning2
 
     scales = 2.0 ** np.arange(1, 1 + int(np.log2(n_lw)))
     N = int(scales[-1] * 2)
     _, L, _, _ = az_lambda(N, N, 1, fold=True)
     bins = np.stack([(L >= s) & (L < 2 * s) for s in scales])
-    return FFTGeometry(n_lw, scales, N, N // 4, hanning2(N), bins)
+    return FFTGeometry(n_lw, scales, N, dec or N // 4, hanning2(N), bins)
 
 
 def band_power(img: np.ndarray, n_lw: int = 16, take_log: bool = True,
-               nodata: float = 0.0, rows_per_block: int = 32):
+               nodata: float = 0.0, rows_per_block: int = 32, dec: int | None = None):
     """Octave-band log power of *img* in sliding windows.
 
     Returns ``(P, geom)`` where ``P`` is ``(n_bands, ny_out, nx_out)``
     float32.  Output cell ``(i, j)`` is centred at input pixel-edge
     coordinates ``(i dec, j dec)``; see :func:`output_transform`.
     """
-    g = geometry(n_lw)
+    g = geometry(n_lw, dec)
     N, dec = g.N, g.dec
     z = np.asarray(img, dtype="float64")
     bad = ~np.isfinite(z) | (z == nodata)

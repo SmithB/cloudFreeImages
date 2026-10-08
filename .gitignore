@@ -229,3 +229,4 @@ notebooks/results/spectral_fft_landsat/classify_vouched.npz
 .ipynb_checkpoints/
 notebooks/results/spectral_fft/classify_vouched.npz
 notebooks/results/spectral_fft*/velocity_epoch.npz
+notebooks/results/fft_window_test/*.npz
