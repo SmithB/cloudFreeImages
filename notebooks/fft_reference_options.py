@@ -20,6 +20,16 @@ Run from notebooks/ after fft_window_metric_test.py spectra:
    epoch (features moving with the ice) or fixed in space (no advection; shear
    margins and grounding-line features stay put).
 
+Sentinel-2 seams: the 60 m images carry one-pixel dark lines (values down to ~0,
+or ~1/4 of their neighbours) where decoding the JPEG2000 at reduced resolution blurs
+a no-data boundary: along every image's data edge (~800 px) and, in every 2020-21
+image, along an interior diagonal near x = -1530 km (~1000 px).  A one-pixel line
+dominates a window's power (+3.5 log10), and because it recurs at the same place
+the pooled reference adopted it there.  ``seam_free`` replaces pixels darker than
+SEAM_RATIO x their 5 x 5 median with that median before the FFT
+(spectra_nlw64_seamfree.npz); s2_stack uses those spectra.  Results written before
+this (scores*.csv, landsat_*.csv, scene_offsets.csv) used the raw spectra.
+
 Writes results/fft_reference_options/.
 """
 import sys
@@ -37,6 +47,7 @@ SHAPE_CLEAR = 0.1
 LABELS = R / "manual_vouch_used.npz"      # snapshot of results/spectral_fft/manual_vouch.npz
 N_SAMPLE = 4000                          # labelled cells per class and image scored held-out
 ROI_XY = (-1580e3, -260e3)              # EPSG:3031 centre of the S2 grid
+SEAM_RATIO = 0.35
 
 
 # ------------------------------------------------------------------ sun
@@ -60,12 +71,50 @@ def solar_elevation(t_utc, x=ROI_XY[0], y=ROI_XY[1]):
 
 
 # ------------------------------------------------------------------ data
+def seam_free(a):
+    """Replace one-pixel dark seams (< SEAM_RATIO x the 5 x 5 median) with that median; 0 = no data."""
+    from scipy import ndimage as ndi
+    a = np.asarray(a, "float32")
+    v = a > 0
+    med = ndi.median_filter(np.where(v, a, np.nan), 5, mode="nearest")
+    with np.errstate(invalid="ignore"):
+        m = v & (a < SEAM_RATIO * med)
+    out = a.copy()
+    out[m] = med[m]
+    return out, int(m.sum())
+
+
+def _s2_seamfree_one(path):
+    import rasterio
+
+    from cloudFreeImages.fftspectra import band_power
+    with rasterio.open(path) as src:
+        a, n = seam_free(src.read(1))
+    P, _ = band_power(a, N_LW, take_log=True, nodata=0, dec=8, rows_per_block=2)
+    return P, n
+
+
+def s2_spectra_seamfree():
+    import glob
+    from concurrent.futures import ProcessPoolExecutor
+    files = sorted(glob.glob("downloads/fft_stack/*_B04_60m.tif"))
+    s = np.load(RW / f"spectra_nlw{N_LW}.npz", allow_pickle=True)
+    names = [Path(p).name.replace("_B04_60m.tif", "").replace("_", " ") for p in files]
+    assert names == list(s["names"])
+    with ProcessPoolExecutor(3) as pool:
+        res = list(pool.map(_s2_seamfree_one, files))
+    np.savez_compressed(R / f"spectra_nlw{N_LW}_seamfree.npz", P=np.stack([r[0] for r in res]),
+                        n_seam=np.array([r[1] for r in res]), names=s["names"], transform=s["transform"],
+                        scales_m=s["scales_m"])
+    print("seam-free spectra written", flush=True)
+
+
 def s2_stack():
     """S2 N_LW 64 spectra (raw and advected), ITS_LIVE, seasons, sun elevation."""
     from fft_window_metric_test import advect
     c = np.load(R0 / "classify.npz", allow_pickle=True)
     names, dates = list(c["names"]), pd.DatetimeIndex(c["dates"])
-    s = np.load(RW / f"spectra_nlw{N_LW}.npz", allow_pickle=True)
+    s = np.load(R / f"spectra_nlw{N_LW}_seamfree.npz", allow_pickle=True)
     assert list(s["names"]) == names
     v = np.load(R0 / "velocity_epoch.npz")
     raw = s["P"]
@@ -445,6 +494,68 @@ def offset_figure():
     print(f"residual sd after sun fit {res.std():.3f} vs {df.scene_offset[ok].std():.3f}")
 
 
+def offsets_both():
+    """Scene offsets of S2 and Landsat against one pooled (all-season, advected) S2 reference.
+
+    S2 offsets are iterated with the reference (scene_offsets); Landsat ones are the median
+    offset of its shape-clear cells against the final reference, after the band curve.
+    Sun elevation from solar_elevation() for both, at the ROI centre.
+    """
+    d = s2_stack()
+    L = landsat_stack(d)
+    n = len(d["names"])
+    soS, nS, _, ref, _ = scene_offsets(d["adv"], np.zeros(n, int))
+    curve = np.load(R / "landsat_curve.npz")["curve"]
+    off, shape = offset_shape(L["adv"] - curve[None, :, None, None], ref[0][None])
+    clear = shape < SHAPE_CLEAR
+    nL = clear.sum((1, 2))
+    soL = np.array([np.median(off[i][clear[i]]) if nL[i] >= 200 else np.nan for i in range(len(nL))])
+    inv = pd.read_csv(LINV).set_index("key")
+    sunL = solar_elevation(inv.loc[L["names"], "date"].values)
+    df = pd.concat([pd.DataFrame(dict(sensor="Sentinel-2", name=d["names"], season=d["season"], sun_el=d["sun"],
+                                      scene_offset=np.where(nS >= 200, soS, np.nan), n_shape_clear=nS)),
+                    pd.DataFrame(dict(sensor="Landsat 8", name=L["names"], season=2019, sun_el=sunL,
+                                      scene_offset=soL, n_shape_clear=nL))], ignore_index=True)
+    df.to_csv(R / "scene_offsets_both.csv", index=False, float_format="%.4f")
+    for sen, g in df.dropna().groupby("sensor"):
+        x = np.log10(1 / np.tan(np.radians(g.sun_el)))
+        b, a = np.polyfit(x, g.scene_offset, 1)
+        print(f"{sen}: {len(g)} images, slope {b:.2f} per log10(cot elev), r {np.corrcoef(x, g.scene_offset)[0, 1]:.2f}")
+    return df
+
+
+def offsets_both_figure():
+    import matplotlib
+    matplotlib.use("Agg")
+    import matplotlib.pyplot as plt
+    df = pd.read_csv(R / "scene_offsets_both.csv").dropna(subset=["scene_offset"])
+    cols = {2017: "#2a78d6", 2018: "#eb6834", 2019: "#1baf7a", 2020: "#8b5cf6"}
+    marks = {"Sentinel-2": "o", "Landsat 8": "^"}
+    fig, ax = plt.subplots(figsize=(11, 7), layout="constrained")
+    for sen, mk in marks.items():
+        for yr, col in cols.items():
+            g = df[(df.sensor == sen) & (df.season == yr)]
+            if len(g):
+                ax.scatter(g.sun_el, g.scene_offset, marker=mk, s=60 if mk == "^" else 45, color=col,
+                           edgecolor="#0b0b0b" if mk == "^" else "white", lw=0.7, alpha=0.9,
+                           label=f"{sen}, {yr}-{(yr + 1) % 100:02d} ({len(g)})")
+    e = np.linspace(df.sun_el.min(), df.sun_el.max(), 100)
+    xe = np.log10(1 / np.tan(np.radians(e)))
+    for sen, ls in [("Sentinel-2", "-"), ("Landsat 8", "--")]:
+        g = df[df.sensor == sen]
+        b, a = np.polyfit(np.log10(1 / np.tan(np.radians(g.sun_el))), g.scene_offset, 1)
+        ax.plot(e, a + b * xe, ls, color="#0b0b0b", lw=1.5, label=f"{sen} fit: {b:.2f} log10(cot elev) {a:+.2f}")
+    ax.axhline(0, color="#898781", lw=0.8)
+    ax.set_xlabel("solar elevation at the ROI centre (deg)")
+    ax.set_ylabel("scene offset (log10 band power, median of the clearest cells)")
+    ax.set_title("Scene-wide texture offset vs sun elevation, against one pooled Sentinel-2 reference\n"
+                 "(7.68 km FFT windows; images with at least 200 shape-clear cells; Landsat after the band curve)")
+    ax.grid(color="#e1e0d9", lw=0.8)
+    ax.legend(frameon=False, fontsize=10, ncol=2)
+    fig.savefig(R / "scene_offsets_both.png", dpi=100)
+    plt.close(fig)
+
+
 if __name__ == "__main__":
     R.mkdir(parents=True, exist_ok=True)
     if "offsets" in sys.argv[1:]:
@@ -459,6 +570,11 @@ if __name__ == "__main__":
         pooled_and_offsets([GROUPINGS[int(k[0])]] if k and k[0].isdigit() else GROUPINGS)
     if "merge" in sys.argv[1:]:
         merge()
+    if "seamfree" in sys.argv[1:]:
+        s2_spectra_seamfree()
+    if "offsets_both" in sys.argv[1:]:
+        offsets_both()
+        offsets_both_figure()
     if "landsat" in sys.argv[1:]:
         if not (R / "landsat_spectra.npz").exists():
             landsat_spectra()
