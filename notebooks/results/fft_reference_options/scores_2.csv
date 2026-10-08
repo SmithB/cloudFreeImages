@@ -1,4 +1,6 @@
 variant,grouping,metric,auc_il_2017,ref_cells_2017,auc_il_2018,ref_cells_2018,auc_il_2019,ref_cells_2019,auc_il_2020,ref_cells_2020,auc_il_all,auc_hand_2017,auc_hand_2018,auc_hand_2019,auc_hand_2020,auc_hand
-"pooled, fixed | rms","pooled, fixed",rms,0.5362,45355,0.6876,45355,0.7089,45355,0.6916,45355,0.6927,0.9104,0.8953,0.8438,0.8480,0.8656
-"pooled, fixed | rms - scene offset","pooled, fixed",rms - scene offset,0.6247,45355,0.7007,45355,0.6940,45355,0.6801,45355,0.7034,0.9237,0.9332,0.9016,0.8712,0.9028
-"pooled, fixed | shape","pooled, fixed",shape,0.6226,45355,0.7324,45355,0.7018,45355,0.7039,45355,0.7227,0.8882,0.9274,0.8790,0.8378,0.8804
+"pooled, fixed | rms","pooled, fixed",rms,0.5397,45355,0.6911,45355,0.7125,45355,0.7078,45355,0.7042,0.9306,0.9095,0.8591,0.8673,0.8807
+"pooled, fixed | rms - scene offset","pooled, fixed",rms - scene offset,0.6329,45355,0.7051,45355,0.6957,45355,0.6893,45355,0.7120,0.9407,0.9457,0.9153,0.8872,0.9156
+"pooled, fixed | rms - sun offset","pooled, fixed",rms - sun offset,0.6126,45355,0.7061,45355,0.6975,45355,0.6914,45355,0.7111,0.9407,0.9429,0.9140,0.8831,0.9121
+"pooled, fixed | rms - hybrid offset","pooled, fixed",rms - hybrid offset,0.6326,45355,0.7056,45355,0.6958,45355,0.6893,45355,0.7119,0.9410,0.9456,0.9155,0.8872,0.9156
+"pooled, fixed | shape","pooled, fixed",shape,0.6327,45355,0.7387,45355,0.7053,45355,0.7175,45355,0.7340,0.9060,0.9397,0.8929,0.8457,0.8909

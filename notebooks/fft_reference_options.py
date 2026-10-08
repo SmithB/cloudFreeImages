@@ -265,6 +265,17 @@ def score(tag, P, groups, d, frame, extra=None):
 
 
 GROUPINGS = ["season", "pooled, advected", "pooled, fixed"]
+N_HYBRID = 1000                         # shape-clear cells needed to trust a measured scene offset
+
+
+def sun_offsets(so, n_clear, sun_el, min_clear=200):
+    """Scene offsets predicted from sun elevation: a + b log10(cot elev), fit where measured."""
+    x = np.log10(1 / np.tan(np.radians(sun_el)))
+    ok = n_clear >= min_clear
+    b, a = np.polyfit(x[ok], so[ok], 1)
+    print(f"  sun fit: {b:.2f} log10(cot elev) {a:+.2f}, r {np.corrcoef(x[ok], so[ok])[0, 1]:.2f} "
+          f"({ok.sum()} images)", flush=True)
+    return a + b * x
 
 
 def pooled_and_offsets(which=GROUPINGS):
@@ -280,9 +291,13 @@ def pooled_and_offsets(which=GROUPINGS):
               "pooled, fixed": (d["raw"], np.zeros(n, int), "image")}
     for grouping in which:
         P0, groups, frame = setups[grouping]
-        so, *_ = scene_offsets(P0, groups)
-        for metric, P in [("rms", P0), ("rms - scene offset", P0 - so[:, None, None, None]),
-                          ("shape", as_metric(P0, "shape"))]:
+        so, n_clear, *_ = scene_offsets(P0, groups)
+        sun = sun_offsets(so, n_clear, d["sun"])
+        hybrid = np.where(n_clear >= N_HYBRID, so, sun)
+        for metric, off in [("rms", None), ("rms - scene offset", so), ("rms - sun offset", sun),
+                            ("rms - hybrid offset", hybrid), ("shape", "shape")]:
+            P = (as_metric(P0, "shape") if isinstance(off, str) else P0 if off is None
+                 else P0 - off[:, None, None, None])
             tag = f"{grouping} | {metric}"
             row, dep = score(tag, P, groups, d, frame, dict(grouping=grouping, metric=metric))
             rows.append(row)
