@@ -1,0 +1,7 @@
+ice,clear_set,best_t,balanced_acc,cloud_caught,clear_kept,ba_at_0_3,caught_at_0_3,kept_at_0_3
+all,clear,0.300,0.934,0.927,0.941,0.934,0.927,0.941
+all,implicit clear,0.310,0.891,0.918,0.864,0.891,0.927,0.855
+smooth,clear,0.300,0.937,0.939,0.936,0.937,0.939,0.936
+smooth,implicit clear,0.320,0.879,0.923,0.835,0.878,0.939,0.817
+rough,clear,0.260,0.944,0.922,0.966,0.938,0.893,0.984
+rough,implicit clear,0.290,0.906,0.902,0.910,0.905,0.893,0.917
