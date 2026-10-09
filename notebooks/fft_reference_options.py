@@ -71,17 +71,7 @@ def solar_elevation(t_utc, x=ROI_XY[0], y=ROI_XY[1]):
 
 
 # ------------------------------------------------------------------ data
-def seam_free(a):
-    """Replace one-pixel dark seams (< SEAM_RATIO x the 5 x 5 median) with that median; 0 = no data."""
-    from scipy import ndimage as ndi
-    a = np.asarray(a, "float32")
-    v = a > 0
-    med = ndi.median_filter(np.where(v, a, np.nan), 5, mode="nearest")
-    with np.errstate(invalid="ignore"):
-        m = v & (a < SEAM_RATIO * med)
-    out = a.copy()
-    out[m] = med[m]
-    return out, int(m.sum())
+from cloudFreeImages.fftcloud import seam_free  # noqa: E402
 
 
 def _s2_seamfree_one(path):

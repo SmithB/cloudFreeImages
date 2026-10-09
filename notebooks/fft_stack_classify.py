@@ -31,12 +31,10 @@ from pyproj import CRS
 from scipy import ndimage as ndi
 
 from cloudFreeImages.cloudmask import Image, composite_velocity
+from cloudFreeImages.fftcloud import K_NN, MIN_CAND, TAU0, departure, reference  # noqa: F401
 
 R = Path("results/spectral_fft")
 EPOCH = pd.Timestamp("2019-12-15")
-K_NN = 3
-TAU0 = 0.15
-MIN_CAND = 4
 
 
 def load():
@@ -94,44 +92,7 @@ def itslive_masks(names, dates, T, shape, shifts):
     return out, set(keymap)
 
 
-def reference(P, cand):
-    """Per-cell tight-cluster reference among candidates.  P (n, nb, ny, nx)."""
-    n, nb, ny, nx = P.shape
-    ref = np.full((nb, ny, nx), np.nan, "float32")
-    n_mem = np.zeros((ny, nx), "int16")
-    spread = np.full((ny, nx), np.nan, "float32")
-    Pf = P.reshape(n, nb, -1)
-    cf = cand.reshape(n, -1)
-    for p0 in range(0, ny * nx, 400):
-        sl = slice(p0, min(ny * nx, p0 + 400))
-        X = np.moveaxis(Pf[:, :, sl], -1, 0)                       # (m, n, nb)
-        ok = cf[:, sl].T & np.isfinite(X).all(-1)                  # (m, n)
-        D = np.sqrt(np.nanmean((X[:, :, None, :] - X[:, None, :, :]) ** 2, -1))  # (m, n, n)
-        D[~ok[:, :, None] | ~ok[:, None, :]] = np.inf
-        idx = np.arange(n)
-        D[:, idx, idx] = np.inf
-        Ds = np.sort(D, -1)[:, :, :K_NN]
-        a = Ds.mean(-1)                                            # (m, n)
-        a[ok.sum(1) < MIN_CAND] = np.inf
-        seed = np.argmin(a, 1)
-        m_idx = np.arange(X.shape[0])
-        good = np.isfinite(a[m_idx, seed])
-        tau = np.maximum(TAU0, 1.5 * a[m_idx, seed])
-        mem = (D[m_idx, seed] <= tau[:, None]) | (idx[None] == seed[:, None])
-        mem &= ok & good[:, None]
-        Xm = np.where(mem[:, :, None], X, np.nan)
-        with np.errstate(all="ignore"):
-            r = np.nanmedian(Xm, 1)                                # (m, nb)
-        flat = ref.reshape(nb, -1)
-        flat[:, sl] = r.T
-        n_mem.reshape(-1)[sl] = mem.sum(1)
-        spread.reshape(-1)[sl] = np.where(good, a[m_idx, seed], np.nan)
-    return ref, n_mem, spread
-
-
-def departure(P, ref):
-    with np.errstate(invalid="ignore"):
-        return np.sqrt(np.mean((P - ref[None]) ** 2, 1))           # (n, ny, nx)
+# reference() and departure() now live in cloudFreeImages.fftcloud (identical results)
 
 
 if __name__ == "__main__":
