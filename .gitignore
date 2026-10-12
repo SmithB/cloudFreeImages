@@ -236,3 +236,6 @@ notebooks/results/fft_reference_options/departures_*.npz
 notebooks/results/fft_reference_options/spectra_*.npz
 notebooks/results/fft_cloud/classify.npz
 notebooks/results/fft_cloud/landsat_spectra.npz
+notebooks/results/landsat_history/cache/
+notebooks/results/landsat_history/classify.npz
+notebooks/results/landsat_history/draft/

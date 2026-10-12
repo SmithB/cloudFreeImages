@@ -24,6 +24,7 @@ Default bands downloaded
 from __future__ import annotations
 
 import contextlib
+import functools
 import logging
 import shutil
 import tempfile
@@ -242,7 +243,9 @@ def _find_stac_item(scene_id: str, platform: str, s2_level: str = "L1C"):
     # requester-pays ``usgs-landsat`` bucket — not accessible from a laptop
     # without AWS credentials and payer configuration.  USGS LandsatLook
     # (landsatlook.usgs.gov) serves the same data via HTTPS with EarthData
-    # cookie authentication and is therefore the only practical source here.
+    # cookie authentication, so its catalog is used here.  Its items also
+    # name each file's copy in that bucket; where AWS credentials exist,
+    # _asset_href reads from there instead (see the note on it).
     # ------------------------------------------------------------------ #
 
     # USGS LandsatLook STAC (HTTPS assets; EarthData cookies for auth).
@@ -310,15 +313,21 @@ def _cookie_jar() -> str:
     return str(Path(tempfile.gettempdir()) / f"cloudfree_cookiejar_{os.getpid()}.txt")
 
 
+# LandsatLook answers a share of range reads with 502/503/504 under load; one
+# failed read used to fail a whole warp.  GDAL retries these per request.
+HTTP_RETRY = {"GDAL_HTTP_MAX_RETRY": "6", "GDAL_HTTP_RETRY_DELAY": "3"}
+
+
 def _gdal_http_options() -> dict[str, str]:
     """GDAL/rasterio options for reading source imagery over HTTP.
 
     Landsat L1 assets live behind USGS LandsatLook and need ERS session
     cookies; without them the server returns its HTML login page, which GDAL
     reports as a parse error rather than an authentication failure.
-    Sentinel-2 comes from a public bucket and needs no credentials.
+    Sentinel-2 comes from a public bucket and needs no credentials; the
+    S3 signing settings come from :func:`_s3_options`.
     """
-    opts = {"AWS_NO_SIGN_REQUEST": "YES"}
+    opts = dict(HTTP_RETRY)
     cookie_file = _cookie_file()
     if cookie_file:
         opts["GDAL_HTTP_COOKIEFILE"] = cookie_file
@@ -330,15 +339,53 @@ def _gdal_http_options() -> dict[str, str]:
 def _apply_cookie_config() -> None:
     """Push the cookie settings into the global GDAL config.
 
-    Needed when calling :func:`gdal.Warp` directly, because GDAL config
+    Also sets the per-request HTTP retries.  Needed when calling
+    :func:`gdal.Warp` directly, because GDAL config
     options set in the OS environment may not be inherited by a running
     Jupyter kernel.
     """
+    for k, v in HTTP_RETRY.items():
+        gdal.SetConfigOption(k, v)
     cookie_file = _cookie_file()
     if cookie_file:
         gdal.SetConfigOption("GDAL_HTTP_COOKIEFILE", cookie_file)
         gdal.SetConfigOption("GDAL_HTTP_COOKIEJAR", _cookie_jar())
         logger.debug("Using USGS cookie file: %s", cookie_file)
+
+
+@functools.lru_cache(maxsize=1)
+def _have_aws_credentials() -> bool:
+    try:
+        import botocore.session
+    except ImportError:
+        return False
+    try:
+        return botocore.session.get_session().get_credentials() is not None
+    except Exception:
+        return False
+
+
+def _asset_href(asset) -> str:
+    """Where to read a STAC asset from.
+
+    LandsatLook items name each file's copy in the requester-pays
+    ``usgs-landsat`` S3 bucket.  With AWS credentials — on a hub in us-west-2,
+    the bucket's region — a windowed read of a Landsat band from S3 takes
+    ~2 s, against ~70 s per overpass over LandsatLook HTTPS, which also
+    answers many range reads with 502/503/504 under load.  Without
+    credentials the HTTPS href is used, as before.
+    """
+    alt = (asset.extra_fields.get("alternate") or {}).get("s3") or {}
+    if alt.get("href", "").startswith("s3://") and _have_aws_credentials():
+        return alt["href"]
+    return asset.href
+
+
+def _s3_options(hrefs: list[str]) -> dict[str, str]:
+    """AWS settings for reading *hrefs*: signed and requester-pays for s3://."""
+    if any(h.startswith("s3://") for h in hrefs):
+        return {"AWS_NO_SIGN_REQUEST": "NO", "AWS_REQUEST_PAYER": "requester"}
+    return {"AWS_NO_SIGN_REQUEST": "YES"}
 
 
 def _to_gdal_path(href: str) -> str:
@@ -418,7 +465,8 @@ def _crop_band(
         If the requested bbox does not intersect the image extent.
     """
     with _local_copies([href]) as (src_path,), \
-            rasterio.Env(**_gdal_http_options()), rasterio.open(src_path) as src:
+            rasterio.Env(**_gdal_http_options(), **_s3_options([href])), \
+            rasterio.open(src_path) as src:
         window = from_bounds(*bbox_native, transform=src.transform)
         # Clip to the actual image extent so a bbox that only partially
         # overlaps the scene still produces a valid (smaller) output tile.
@@ -550,7 +598,7 @@ def download_scene(
             continue
 
         logger.info("Downloading %s band %s → %s", scene_id, band, dst_path)
-        _crop_band(asset.href, bbox_native, dst_path)
+        _crop_band(_asset_href(asset), bbox_native, dst_path)
         written[band] = dst_path
 
     return written
@@ -709,7 +757,7 @@ def download_scenes_mosaic(
                 logger.warning("Band %r not found in %s, skipping scene",
                                band, scene.scene_id)
                 continue
-            hrefs.append(asset.href)
+            hrefs.append(_asset_href(asset))
 
         if not hrefs:
             continue
@@ -718,7 +766,8 @@ def download_scenes_mosaic(
             srcs = [_to_gdal_path(h) for h in local]
             # Read the nodata value from the first source so GDAL can mask edge
             # pixels during warping and stamp the value into the output metadata.
-            gdal.SetConfigOption("AWS_NO_SIGN_REQUEST", "YES")
+            for k, v in _s3_options(hrefs).items():
+                gdal.SetConfigOption(k, v)
             gdal.SetConfigOption("GDAL_DISABLE_READDIR_ON_OPEN", "EMPTY_DIR")
             _apply_cookie_config()
             _src_ds = gdal.Open(srcs[0])
