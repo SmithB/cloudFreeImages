@@ -10,7 +10,12 @@ fft_landsat_history.one) and deleted: the cache is ~1.8 MB an overpass, the
 bands ~15 MB, and any band can be read again from S3 in a few seconds.
 Overpasses already in the cache are skipped, so a stopped run can be restarted.
 
-Run from notebooks/:  python landsat_history_download.py [workers] [--inventory-only]
+Run from notebooks/:  MALLOC_ARENA_MAX=2 python landsat_history_download.py [workers] [--inventory-only]
+
+MALLOC_ARENA_MAX=2 keeps each worker at ~1 GB: without it glibc holds on to
+memory after GDAL's multithreaded warps and a worker grows ~80 MB an overpass,
+until the OOM killer breaks the pool.  Each overpass is ~6 s of download and
+~22 s of spectra, so use about one worker per core.
 
 With AWS credentials the bands come from the requester-pays usgs-landsat
 bucket (see downloader._asset_href), ~4 s an overpass.  Over LandsatLook HTTPS
@@ -26,8 +31,10 @@ from pathlib import Path
 import pandas as pd
 import pystac_client
 from pyproj import Transformer
+from pystac_client.stac_api_io import StacApiIO
 from shapely.geometry import box, shape
 from shapely.ops import transform, unary_union
+from urllib3.util.retry import Retry
 
 BBOX = (-1_640_000, -310_000, -1_520_000, -210_040)
 WINDOW = f"2013-03-01/{pd.Timestamp.now('UTC'):%Y-%m-%d}"
@@ -41,7 +48,10 @@ def inventory() -> pd.DataFrame:
     to_ll = Transformer.from_crs(3031, 4326, always_xy=True)
     to_ps = Transformer.from_crs(4326, 3031, always_xy=True)
     geo = transform(to_ll.transform, roi).__geo_interface__
-    usgs = pystac_client.Client.open("https://landsatlook.usgs.gov/stac-server")
+    # LandsatLook answers some search pages with 500; retry those (the search is a POST).
+    retry = Retry(total=8, backoff_factor=2, status_forcelist=[500, 502, 503, 504], allowed_methods=None)
+    usgs = pystac_client.Client.open("https://landsatlook.usgs.gov/stac-server",
+                                     stac_io=StacApiIO(max_retries=retry))
     rows = []
     for it in usgs.search(collections=["landsat-c2l1"], intersects=geo, datetime=WINDOW,
                           query={"platform": {"in": ["LANDSAT_8", "LANDSAT_9"]}}).items():
