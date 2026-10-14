@@ -239,3 +239,5 @@ notebooks/results/fft_cloud/landsat_spectra.npz
 notebooks/results/landsat_history/cache/
 notebooks/results/landsat_history/classify.npz
 notebooks/results/landsat_history/draft/
+# Movies are 1-107 MB (over GitHub's 100 MB limit); rebuild with fft_landsat_history.py
+notebooks/results/landsat_history/*.mp4

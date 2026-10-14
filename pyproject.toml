@@ -41,6 +41,8 @@ viz = [
     # by notebooks/visual_check.ipynb.
     "ipywidgets>=8",
     "ipympl>=0.9",
+    # A working ffmpeg for the .mp4 movies (the hub image's cannot load libx264).
+    "imageio-ffmpeg>=0.5",
 ]
 dev = [
     "pytest>=7",

@@ -212,15 +212,21 @@ def sensor_curve(P, ref, n_iter: int = 4):
     The curve has zero mean over bands (the uniform part is the scene offset).
     Returns ``(curve (nb,), offsets (n,), n_clear (n,))``.
     """
+    # One image at a time: whole-stack temporaries (some float64) need several
+    # times the stack's size, too much for ~900 Landsat overpasses in 8 GB.
     curve = np.zeros(P.shape[1])
+    so = np.full(len(P), np.nan)
+    n_clear = np.zeros(len(P), int)
     for _ in range(n_iter):
-        Pc = P - curve[None, :, None, None]
-        so, n_clear = measure_offsets(Pc, ref)
-        r = P - np.nan_to_num(so)[:, None, None, None] - ref[None]
-        off, shape = offset_shape(Pc, ref)
-        clear = shape < SHAPE_CLEAR
-        per = np.array([np.nanmedian(r[i][:, clear[i]], 1) if np.isfinite(so[i]) else np.full(len(curve), np.nan)
-                        for i in range(len(P))])
+        per = np.full((len(P), len(curve)), np.nan)
+        for i in range(len(P)):
+            off, shape = offset_shape((P[i] - curve[:, None, None])[None], ref)
+            clear = shape[0] < SHAPE_CLEAR
+            n_clear[i] = clear.sum()
+            so[i] = np.median(off[0][clear]) if n_clear[i] >= MIN_CLEAR else np.nan
+            if np.isfinite(so[i]):
+                r = P[i] - np.float64(so[i]) - ref
+                per[i] = np.nanmedian(r[:, clear], 1)
         curve = np.nanmedian(per, 0)
         curve -= curve.mean()
     return curve, so, n_clear
