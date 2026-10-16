@@ -120,6 +120,56 @@ stats = polygon_stats(drawer.polygons, {"clear": mask}, ac.mask_extent)
 
 Polygons save as ordinary lon/lat GeoJSON, so QGIS can draw or read them too.
 
+## Picking images for a named ROI, from Landsat alone
+
+The scripts above judge an ROI against something outside it — ITS_LIVE's
+matches, or a clear-sky spectrum pooled from Sentinel-2. `notebooks/roi_*.py`
+do it with nothing but the ROI's own Landsat record, for any polygon in
+`notebooks/P7F907_916_ROI_polys.geojson`:
+
+```bash
+cd notebooks
+MALLOC_ARENA_MAX=2 python roi_fft.py Crosson 3   # inventory, then cache every overpass
+MALLOC_ARENA_MAX=2 python roi_classify.py Crosson
+python roi_select.py Crosson
+```
+
+`roi_fft.py` reads each overpass's red band from the requester-pays
+`usgs-landsat` bucket, averages it onto a 60 m EPSG:3031 grid phased on
+Landsat's own pixel edges, turns it into octave-band log power in 7.68 km
+windows every 480 m, and throws the band away: ~2 MB an overpass against
+~20 MB, and ~25 s each. The grid is the polygon's bounding box padded by half
+a window, so every cell inside the polygon has a full window of data.
+
+`roi_classify.py` then has to decide which of those overpasses are cloud-free
+without anything to compare them against. **The clear ones are found first, by
+asking which overpasses agree with another overpass** — two cloud-free images
+of the same ice agree to 0.1–0.3 RMS of log power, while cloud is never in the
+same place twice. That is one matrix product over the whole record. Only then
+is the usual reference built, from the agreeing overpasses, and every image
+compared with it; contributors are compared with a reference rebuilt without
+them.
+
+Two things force this design, and both are measured rather than assumed:
+
+- **The surface does not persist.** Between two cloud-free Crosson overpasses
+  the spectra differ by 0.26 RMS within a season, 0.35 one to two years apart
+  and 0.63 after eight — as far as cloud moves them. So every reference is
+  built within a season, widening to the neighbours only when a season cannot
+  fill one. Over fast, crevassed ice a reference pooled over the record would
+  call the ice cloudy in the years furthest from its middle.
+- **Clear sky can be rare.** About one Crosson descending overpass in eight is
+  cloud-free, so a season holds two to six of them — too few for the
+  tight-cluster rule to pick out unaided.
+
+`roi_select.py` turns the result into sets of images that share a solar
+geometry. A sun-synchronous orbit sees one place at one local solar time, so
+over a season the sun traces a loop in (azimuth, elevation) and the date says
+where on it an overpass sits; a set is a box on that loop, not a range of
+dates, because widening a date range to reach a cloudy season walks the sun
+round the loop. `roi_sheet.py` draws any list of overpasses with the verdict
+painted on them, which is how the verdict gets checked.
+
 ## Notebooks
 
 | notebook | what it does |

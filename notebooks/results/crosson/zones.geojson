@@ -1,0 +1,45 @@
+{
+ "type": "FeatureCollection",
+ "crs": {
+  "type": "name",
+  "properties": {
+   "name": "urn:ogc:def:crs:EPSG::3031"
+  }
+ },
+ "features": [
+  {
+   "type": "Feature",
+   "properties": {
+    "name": "rift_zone",
+    "note": "central box of the Crosson polygon, where the long linear rifts are; a placeholder - replace with a hand-drawn polygon if you have one"
+   },
+   "geometry": {
+    "type": "Polygon",
+    "coordinates": [
+     [
+      [
+       -1556000.0,
+       -607000.0
+      ],
+      [
+       -1504000.0,
+       -607000.0
+      ],
+      [
+       -1504000.0,
+       -567000.0
+      ],
+      [
+       -1556000.0,
+       -567000.0
+      ],
+      [
+       -1556000.0,
+       -607000.0
+      ]
+     ]
+    ]
+   }
+  }
+ ]
+}

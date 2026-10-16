@@ -241,3 +241,8 @@ notebooks/results/landsat_history/classify.npz
 notebooks/results/landsat_history/draft/
 # Movies are 1-107 MB (over GitHub's 100 MB limit); rebuild with fft_landsat_history.py
 notebooks/results/landsat_history/*.mp4
+
+# Per-ROI Landsat spectra caches and classifier output (roi_fft.py / roi_classify.py): GB-scale,
+# rebuilt from S3 in about an hour
+notebooks/results/*/cache/
+notebooks/results/*/classify.npz
