@@ -170,6 +170,24 @@ dates, because widening a date range to reach a cloudy season walks the sun
 round the loop. `roi_sheet.py` draws any list of overpasses with the verdict
 painted on them, which is how the verdict gets checked.
 
+`roi_scalemap.py` then runs the same windowed-FFT transform on the **15 m
+panchromatic** band of the overpasses that survived, into one directory per
+season:
+
+```bash
+python roi_scalemap.py Crosson 2        # the picks; --min-clear X for everything above X
+```
+
+Six octave bands at 15 m are 30–60 m to 960–1920 m — the scales crevasses and
+rifts live at — against 120–240 m to 3840–7680 m from the 60 m red band the
+cloud test uses. The windows are 1.92 km, and because the cells are N/4 = 32
+px apart they land on the same 480 m grid as the cloud mask, to 7.5 m. That
+7.5 m is Landsat's panchromatic pixel phase: its pixel edges sit half a pan
+pixel off the 30 m grid (x and y both 7.5 mod 15 in EPSG:3031), so the grid is
+nudged onto them rather than snapped to the 60 m one — warping onto the
+unshifted grid would interpolate every pixel, and bilinear blur takes out the
+30–60 m band first.
+
 ## Notebooks
 
 | notebook | what it does |

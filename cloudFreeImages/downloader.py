@@ -94,6 +94,26 @@ _BAND_LABELS: dict[str, list[str]] = {
     "S2B":  ["B04", "B03", "B02", "B08"],
 }
 
+# Labels for assets outside the default set, where one is wanted on its own.
+_EXTRA_LABELS: dict[str, dict[str, str]] = {
+    "LC08": {"pan": "B8", "coastal": "B1", "swir16": "B6", "swir22": "B7", "cirrus": "B9"},
+    "LC09": {"pan": "B8", "coastal": "B1", "swir16": "B6", "swir22": "B7", "cirrus": "B9"},
+    "LE07": {"pan": "B8", "swir16": "B5", "swir22": "B7"},
+}
+
+
+def _band_labels(platform: str) -> dict[str, str]:
+    """Asset name -> filename label for *platform*.
+
+    Keyed by asset, not by position in the requested band list: zipping the
+    requested bands with the platform's default labels mislabels every band
+    whenever the request is not the default list in its default order.
+    """
+    defaults = _DEFAULT_BANDS.get(platform, [])
+    labels = dict(zip(defaults, _BAND_LABELS.get(platform, defaults)))
+    labels.update(_EXTRA_LABELS.get(platform, {}))
+    return labels
+
 
 # ------------------------------------------------------------------ #
 # Scene ID normalisation                                               #
@@ -553,8 +573,7 @@ def download_scene(
     parsed = _as_parsed(scene)
     scene_id, platform = parsed.scene_id, parsed.platform
     bands = bands or _DEFAULT_BANDS.get(platform, ["red", "green", "blue"])
-    labels = _BAND_LABELS.get(platform, bands)
-    band_label = dict(zip(bands, labels))
+    band_label = _band_labels(platform)
 
     # 1. Look up the scene in Earth Search.
     item = _find_stac_item(scene_id, platform, s2_level)
@@ -728,8 +747,7 @@ def download_scenes_mosaic(
 
     first_scene = scene_items[0][0]
     band_list = bands or _DEFAULT_BANDS.get(first_scene.platform, ["red", "green", "blue"])
-    labels = _BAND_LABELS.get(first_scene.platform, band_list)
-    band_label = dict(zip(band_list, labels))
+    band_label = _band_labels(first_scene.platform)
 
     # Build an output filename that reflects all contributing scenes.
     date_str = first_scene.acquisition_date.strftime("%Y%m%d")

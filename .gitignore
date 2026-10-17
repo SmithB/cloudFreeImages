@@ -246,3 +246,5 @@ notebooks/results/landsat_history/*.mp4
 # rebuilt from S3 in about an hour
 notebooks/results/*/cache/
 notebooks/results/*/classify.npz
+# Panchromatic scale maps (roi_scalemap.py): ~0.8 MB an overpass of derived raster, rebuilt in minutes
+notebooks/results/*/scalemap/**/*.tif
