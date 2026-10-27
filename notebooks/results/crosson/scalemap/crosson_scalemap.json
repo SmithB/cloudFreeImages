@@ -1,0 +1,209 @@
+{
+ "project": "crosson_scalemap.qgz",
+ "crs": "EPSG:3031",
+ "title": "Crosson: panchromatic scale maps, sun-normalised",
+ "abstract": "Landsat B8 scale maps (roi_scalemap.py) as colour: red 480-1920 m, green 120-480 m, blue 30-120 m, each the mean log10 power of two octave bands.  Sun-normalised to 25 deg elevation by subtracting slope x (log10 cot elev - log10 cot 25), slope per family ascending -0.23, descending +1.20 (roi_classify.py's scene-offset fit).  One stretch for every layer, the 2-98 % of each colour over the clear cells inside the polygon: red -7.74 to -3.42, green -8.31 to -3.61, blue -7.47 to -3.99.  Black veil = cells the FFT test called cloudy.",
+ "extent": [
+  -1577517.5260992981,
+  -641269.769109115,
+  -1485649.16350937,
+  -530804.5719868129
+ ],
+ "stretch": [
+  [
+   -7.739181312213089,
+   -3.4180314538204555
+  ],
+  [
+   -8.308045252787663,
+   -3.610181977624397
+  ],
+  [
+   -7.467941885172607,
+   -3.9939177228817595
+  ]
+ ],
+ "veil_opacity": 0.55,
+ "el_ref": 25.0,
+ "slopes": {
+  "ascending": -0.2331156842321063,
+  "descending": 1.2039190620434823
+ },
+ "vectors": [
+  {
+   "name": "Crosson polygon",
+   "source": "../../../P7F907_916_ROI_polys.geojson",
+   "subset": "\"name\" = 'Crosson'",
+   "color": "0,191,255",
+   "line": "solid"
+  },
+  {
+   "name": "rift zone (zones.geojson)",
+   "source": "../zones.geojson",
+   "color": "255,255,0",
+   "line": "dash"
+  }
+ ],
+ "groups": [
+  {
+   "name": "spring set: sun 12-26 deg up, azimuth 57-62 deg",
+   "maps": [
+    {
+     "name": "2014-15  2014-11-03  LC08 p006  (sun 22.8 deg up, az 60.3)",
+     "rgb": "2014-15/LC08_2014-11-03_p006_B8_rgb.tif",
+     "cloud": "2014-15/LC08_2014-11-03_p006_B8_cloud.tif"
+    },
+    {
+     "name": "2016-17  2016-11-08  LC08 p006  (sun 24.5 deg up, az 60.7)",
+     "rgb": "2016-17/LC08_2016-11-08_p006_B8_rgb.tif",
+     "cloud": "2016-17/LC08_2016-11-08_p006_B8_cloud.tif"
+    },
+    {
+     "name": "2017-18  2017-11-02  LC08 p007  (sun 22.8 deg up, az 60.2)",
+     "rgb": "2017-18/LC08_2017-11-02_p007_B8_rgb.tif",
+     "cloud": "2017-18/LC08_2017-11-02_p007_B8_cloud.tif"
+    },
+    {
+     "name": "2019-20  2019-11-08  LC08 p007  (sun 24.6 deg up, az 60.6)",
+     "rgb": "2019-20/LC08_2019-11-08_p007_B8_rgb.tif",
+     "cloud": "2019-20/LC08_2019-11-08_p007_B8_cloud.tif"
+    },
+    {
+     "name": "2023-24  2023-11-12  LC08 p006  (sun 25.3 deg up, az 61.1)",
+     "rgb": "2023-24/LC08_2023-11-12_p006_B8_rgb.tif",
+     "cloud": "2023-24/LC08_2023-11-12_p006_B8_cloud.tif"
+    },
+    {
+     "name": "2024-25  2024-10-29  LC08 p006  (sun 21.5 deg up, az 60.0)",
+     "rgb": "2024-25/LC08_2024-10-29_p006_B8_rgb.tif",
+     "cloud": "2024-25/LC08_2024-10-29_p006_B8_cloud.tif"
+    },
+    {
+     "name": "2025-26  2025-10-15  LC09 p007  (sun 16.6 deg up, az 59.3)",
+     "rgb": "2025-26/LC09_2025-10-15_p007_B8_rgb.tif",
+     "cloud": "2025-26/LC09_2025-10-15_p007_B8_cloud.tif"
+    },
+    {
+     "name": "2026-27  2026-10-11  LC09 p006  (sun 14.7 deg up, az 59.3)",
+     "rgb": "2026-27/LC09_2026-10-11_p006_B8_rgb.tif",
+     "cloud": "2026-27/LC09_2026-10-11_p006_B8_cloud.tif"
+    }
+   ]
+  },
+  {
+   "name": "solstice set: sun 26-32 deg up, azimuth 63-70 deg",
+   "maps": [
+    {
+     "name": "2013-14  2013-12-25  LC08 p007  (sun 30.5 deg up, az 66.3)",
+     "rgb": "2013-14/LC08_2013-12-25_p007_B8_rgb.tif",
+     "cloud": "2013-14/LC08_2013-12-25_p007_B8_cloud.tif"
+    },
+    {
+     "name": "2014-15  2014-12-12  LC08 p007  (sun 30.5 deg up, az 65.0)",
+     "rgb": "2014-15/LC08_2014-12-12_p007_B8_rgb.tif",
+     "cloud": "2014-15/LC08_2014-12-12_p007_B8_cloud.tif"
+    },
+    {
+     "name": "2015-16  2016-01-09  LC08 p006  (sun 28.5 deg up, az 68.1)",
+     "rgb": "2015-16/LC08_2016-01-09_p006_B8_rgb.tif",
+     "cloud": "2015-16/LC08_2016-01-09_p006_B8_cloud.tif"
+    },
+    {
+     "name": "2016-17  2017-01-18  LC08 p007  (sun 27.3 deg up, az 68.5)",
+     "rgb": "2016-17/LC08_2017-01-18_p007_B8_rgb.tif",
+     "cloud": "2016-17/LC08_2017-01-18_p007_B8_cloud.tif"
+    },
+    {
+     "name": "2017-18  2017-12-20  LC08 p007  (sun 30.6 deg up, az 66.1)",
+     "rgb": "2017-18/LC08_2017-12-20_p007_B8_rgb.tif",
+     "cloud": "2017-18/LC08_2017-12-20_p007_B8_cloud.tif"
+    },
+    {
+     "name": "2020-21  2020-12-12  LC08 p007  (sun 30.5 deg up, az 65.0)",
+     "rgb": "2020-21/LC08_2020-12-12_p007_B8_rgb.tif",
+     "cloud": "2020-21/LC08_2020-12-12_p007_B8_cloud.tif"
+    },
+    {
+     "name": "2021-22  2021-12-23  LC09 p007  (sun 30.6 deg up, az 66.5)",
+     "rgb": "2021-22/LC09_2021-12-23_p007_B8_rgb.tif",
+     "cloud": "2021-22/LC09_2021-12-23_p007_B8_cloud.tif"
+    },
+    {
+     "name": "2022-23  2023-01-11  LC09 p007  (sun 28.6 deg up, az 68.2)",
+     "rgb": "2022-23/LC09_2023-01-11_p007_B8_rgb.tif",
+     "cloud": "2022-23/LC09_2023-01-11_p007_B8_cloud.tif"
+    },
+    {
+     "name": "2023-24  2023-12-14  LC08 p006  (sun 30.2 deg up, az 65.2)",
+     "rgb": "2023-24/LC08_2023-12-14_p006_B8_rgb.tif",
+     "cloud": "2023-24/LC08_2023-12-14_p006_B8_cloud.tif"
+    },
+    {
+     "name": "2024-25  2024-12-15  LC09 p007  (sun 30.6 deg up, az 65.6)",
+     "rgb": "2024-25/LC09_2024-12-15_p007_B8_rgb.tif",
+     "cloud": "2024-25/LC09_2024-12-15_p007_B8_cloud.tif"
+    },
+    {
+     "name": "2025-26  2026-01-11  LC08 p007  (sun 28.6 deg up, az 68.2)",
+     "rgb": "2025-26/LC08_2026-01-11_p007_B8_rgb.tif",
+     "cloud": "2025-26/LC08_2026-01-11_p007_B8_cloud.tif"
+    }
+   ]
+  },
+  {
+   "name": "autumn set: sun 12-25 deg up, azimuth 63-70 deg",
+   "maps": [
+    {
+     "name": "2013-14  2014-02-04  LC08 p006  (sun 22.6 deg up, az 67.9)",
+     "rgb": "2013-14/LC08_2014-02-04_p006_B8_rgb.tif",
+     "cloud": "2013-14/LC08_2014-02-04_p006_B8_cloud.tif"
+    },
+    {
+     "name": "2014-15  2015-02-23  LC08 p006  (sun 16.3 deg up, az 66.5)",
+     "rgb": "2014-15/LC08_2015-02-23_p006_B8_rgb.tif",
+     "cloud": "2014-15/LC08_2015-02-23_p006_B8_cloud.tif"
+    },
+    {
+     "name": "2016-17  2017-02-10  LC08 p008  (sun 21.4 deg up, az 66.4)",
+     "rgb": "2016-17/LC08_2017-02-10_p008_B8_rgb.tif",
+     "cloud": "2016-17/LC08_2017-02-10_p008_B8_cloud.tif"
+    },
+    {
+     "name": "2017-18  2018-02-06  LC08 p007  (sun 22.3 deg up, az 68.1)",
+     "rgb": "2017-18/LC08_2018-02-06_p007_B8_rgb.tif",
+     "cloud": "2017-18/LC08_2018-02-06_p007_B8_cloud.tif"
+    },
+    {
+     "name": "2018-19  2019-02-09  LC08 p007  (sun 21.4 deg up, az 67.9)",
+     "rgb": "2018-19/LC08_2019-02-09_p007_B8_rgb.tif",
+     "cloud": "2018-19/LC08_2019-02-09_p007_B8_cloud.tif"
+    },
+    {
+     "name": "2019-20  2020-02-28  LC08 p007  (sun 15.0 deg up, az 65.8)",
+     "rgb": "2019-20/LC08_2020-02-28_p007_B8_rgb.tif",
+     "cloud": "2019-20/LC08_2020-02-28_p007_B8_cloud.tif"
+    },
+    {
+     "name": "2020-21  2021-02-23  LC08 p006  (sun 16.4 deg up, az 66.4)",
+     "rgb": "2020-21/LC08_2021-02-23_p006_B8_rgb.tif",
+     "cloud": "2020-21/LC08_2021-02-23_p006_B8_cloud.tif"
+    },
+    {
+     "name": "2021-22  2022-02-02  LC09 p006  (sun 23.1 deg up, az 68.3)",
+     "rgb": "2021-22/LC09_2022-02-02_p006_B8_rgb.tif",
+     "cloud": "2021-22/LC09_2022-02-02_p006_B8_cloud.tif"
+    },
+    {
+     "name": "2023-24  2024-02-24  LC09 p006  (sun 16.0 deg up, az 66.4)",
+     "rgb": "2023-24/LC09_2024-02-24_p006_B8_rgb.tif",
+     "cloud": "2023-24/LC09_2024-02-24_p006_B8_cloud.tif"
+    },
+    {
+     "name": "2024-25  2025-02-09  LC08 p007  (sun 21.4 deg up, az 67.9)",
+     "rgb": "2024-25/LC08_2025-02-09_p007_B8_rgb.tif",
+     "cloud": "2024-25/LC08_2025-02-09_p007_B8_cloud.tif"
+    }
+   ]
+  }
+ ]
+}

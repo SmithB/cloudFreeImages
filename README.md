@@ -188,6 +188,29 @@ nudged onto them rather than snapped to the 60 m one — warping onto the
 unshifted grid would interpolate every pixel, and bilinear blur takes out the
 30–60 m band first.
 
+`roi_scalemap_qgis.py` puts those maps in a QGIS project as colour — red
+480–1920 m, green 120–480 m, blue 30–120 m, each the mean of two octave bands
+— on **one stretch for every layer** (2–98 % of each colour over the clear
+cells inside the polygon), after removing the sun: the classifier's scene
+offset is `intercept(season) + slope × log10(cot elev)`, and the sun term is
+subtracted so every map reads as if the sun were 25° up. Each overpass carries
+a veil over the cells the FFT test called cloudy, and each solar-geometry set
+is a mutually exclusive group, so clicking through it flips the seasons:
+
+```bash
+python roi_scalemap_qgis.py Crosson               # slope refitted from summary.csv (+1.20)
+python roi_scalemap_qgis.py Crosson --slope 1.6   # or given
+```
+
+The project is written by PyQGIS, so it needs the Python that ships with QGIS
+(`$QGIS_PYTHON`, by default the hub's `/srv/conda/envs/notebook/bin/python`);
+the script calls itself back under it. The `.qgz` and the `.json` spec beside it
+(stretch, slopes) use relative paths, so the scalemap directory travels whole.
+The +1.20 slope is the whole record's; on the 15 m picks, pairs from one
+season shift by about 1.6 per unit of log10 cot elev in the long bands and
+more in the short ones, so a little sun is left, most of it in blue (≈ 5–10 %
+of the stretch between a 15° and a 31° sun).
+
 ## Notebooks
 
 | notebook | what it does |
