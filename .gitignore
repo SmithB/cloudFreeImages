@@ -250,3 +250,17 @@ notebooks/results/*/classify.npz
 # likewise the colour and cloud-veil rasters of roi_scalemap_qgis.py, and the .aux.xml QGIS leaves
 notebooks/results/*/scalemap/**/*.tif
 notebooks/results/*/scalemap/**/*.aux.xml
+notebooks/results/*/movie_*.mp4
+notebooks/results/*/stack.log
+notebooks/results/*/grimp_*.npz
+# Advected reference damage (roi_damage_ref.py): velocity.npz is a window of the ITS_LIVE
+# mosaics and the rest is derived from the Zenodo archive; pairing.csv and the figures stay.
+notebooks/results/*/damage_ref/velocity.npz
+notebooks/results/*/damage_ref/npz/
+notebooks/results/*/damage_ref/advected/
+# Panchromatic bands the region labeller crops from, re-fetched from S3 in ~20 s each.
+# region_labels.npz is NOT ignored: those are hand labels and cannot be rebuilt.
+notebooks/results/*/damage_ref/pan/
+# SlideRule ATL06-SR caches (rift_icesat2.py): a few MB each, re-queried in ~10 s.
+# traces.geojson is NOT ignored: those are hand-drawn centrelines.
+notebooks/results/*/rift_edges/icesat2_*.parquet
