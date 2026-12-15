@@ -43,7 +43,7 @@ difference directly.
 Attributes, as GDAL metadata in every file:
 
 - ``SUN_ELEVATION``, ``SUN_AZIMUTH``: degrees, at the polygon's centroid at the
-  moment the overpass crossed it, from the NOAA solar calculator (Meeus);
+  moment the overpass crossed it, from :mod:`cloudFreeImages.solar`;
   azimuth is clockwise from true north.  The MTL's own values are for each
   scene's centre, 1-3 deg apart between the two scenes of one overpass, so
   they are kept too, as ``SCENE_SUN_ELEVATION`` / ``SCENE_SUN_AZIMUTH``
@@ -73,6 +73,7 @@ import numpy as np
 import pandas as pd
 
 import roi_fft as rf
+from cloudFreeImages.solar import grid_north, sun_position
 
 SIGMA = 200.0           # m, the Gaussian's standard deviation
 OUT_RES = 100.0         # m, the output cell size
@@ -145,57 +146,6 @@ def scene_info(product_id: str) -> dict:
                 level=m["PRODUCT_CONTENTS"]["PROCESSING_LEVEL"],
                 saturation_b8=ia.get("SATURATION_BAND_8", ""),
                 earth_sun_au=float(ia["EARTH_SUN_DISTANCE"]))
-
-
-def sun_position(t_utc, x: float, y: float) -> tuple[float, float]:
-    """(elevation, azimuth) in degrees at EPSG:3031 (x, y): the NOAA solar calculator (Meeus).
-
-    Geometric elevation, no refraction, as in the MTL; azimuth clockwise from
-    true north.  The short Fourier-series form in
-    ``fft_reference_options.solar_elevation`` was tried first and is 0.05-0.33
-    deg off the MTL in elevation over Nov-Feb (one bias for both scenes of an
-    overpass, so its declination); this agrees with the MTL to a few hundredths.
-    """
-    from pyproj import Transformer
-    lon, lat = Transformer.from_crs(3031, 4326, always_xy=True).transform(x, y)
-    t = pd.Timestamp(t_utc).tz_convert("UTC")
-    hr = t.hour + t.minute / 60 + (t.second + t.microsecond / 1e6) / 3600
-    jc = (t.tz_convert(None).to_julian_date() - 2451545.0) / 36525.0
-    rad = np.radians
-    l0 = (280.46646 + jc * (36000.76983 + jc * 0.0003032)) % 360
-    m = 357.52911 + jc * (35999.05029 - 0.0001537 * jc)
-    e = 0.016708634 - jc * (0.000042037 + 0.0000001267 * jc)
-    c = (np.sin(rad(m)) * (1.914602 - jc * (0.004817 + 0.000014 * jc))
-         + np.sin(rad(2 * m)) * (0.019993 - 0.000101 * jc) + np.sin(rad(3 * m)) * 0.000289)
-    om = 125.04 - 1934.136 * jc
-    lam = l0 + c - 0.00569 - 0.00478 * np.sin(rad(om))
-    eps = (23 + (26 + (21.448 - jc * (46.815 + jc * (0.00059 - jc * 0.001813))) / 60) / 60
-           + 0.00256 * np.cos(rad(om)))
-    dec = np.arcsin(np.sin(rad(eps)) * np.sin(rad(lam)))
-    yy = np.tan(rad(eps / 2)) ** 2
-    eqt = 4 * np.degrees(yy * np.sin(2 * rad(l0)) - 2 * e * np.sin(rad(m))
-                         + 4 * e * yy * np.sin(rad(m)) * np.cos(2 * rad(l0))
-                         - 0.5 * yy ** 2 * np.sin(4 * rad(l0)) - 1.25 * e ** 2 * np.sin(2 * rad(m)))
-    ha = np.radians((hr * 60 + eqt + 4 * lon) / 4 - 180)
-    la = np.radians(lat)
-    el = np.degrees(np.arcsin(np.clip(np.sin(la) * np.sin(dec) + np.cos(la) * np.cos(dec) * np.cos(ha), -1, 1)))
-    az = (np.degrees(np.arctan2(np.sin(ha), np.cos(ha) * np.sin(la) - np.tan(dec) * np.cos(la))) + 180) % 360
-    return float(el), float(az)
-
-
-def grid_north(x: float, y: float) -> float:
-    """Clockwise angle (deg) from the grid's +y axis to true north at EPSG:3031 (x, y)."""
-    from pyproj import Transformer
-    to_ll = Transformer.from_crs(3031, 4326, always_xy=True)
-    to_ps = Transformer.from_crs(4326, 3031, always_xy=True)
-    lon, lat = to_ll.transform(x, y)
-    xn, yn = to_ps.transform(lon, lat + 1e-4)
-    xe, ye = to_ps.transform(lon + 1e-4, lat)
-    north = np.degrees(np.arctan2(xn - x, yn - y))
-    east = np.degrees(np.arctan2(xe - x, ye - y))
-    if abs(((east - north) % 360) - 90) > 0.5:                  # the map must not be mirrored
-        raise SystemExit(f"east is {(east - north) % 360:.1f} deg clockwise of north on the grid, not 90")
-    return float(north % 360)
 
 
 def overpass_sun(name: str, scenes: list[dict]) -> dict:

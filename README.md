@@ -484,6 +484,7 @@ The texture cloud test, and the imagery it runs on:
 |---|---|
 | `fftspectra.py` | windowed-FFT power in octave wavelength bands; matches surfStats' `scale_map_fft2` to float32 |
 | `fftcloud.py` | the cloud test: clear references, per-scene illumination offsets, departure |
+| `solar.py` | where the sun was, to the accuracy the scene metadata claims; the illumination correction is fitted against it |
 | `spectral.py` | the earlier multi-band version, which judges a stack against its own clearest images |
 | `cloudmask.py` | the earlier per-pixel test: local correlation against a partner image sampled where the ice has moved to |
 | `downloader.py` | windowed reads of the source imagery |

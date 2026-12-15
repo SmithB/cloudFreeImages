@@ -72,27 +72,11 @@ def spectra(img, n_lw: int = 64, dec: int = 8, nodata: float = 0, repair: bool =
 
 
 # ------------------------------------------------------------------ sun
-def solar_elevation(t_utc, x: float, y: float, crs: int = 3031):
-    """Solar elevation (deg) at (x, y) in *crs*, NOAA approximation (~0.1 deg)."""
-    import pandas as pd
-    from pyproj import Transformer
-    lon, lat = Transformer.from_crs(crs, 4326, always_xy=True).transform(x, y)
-    t = pd.DatetimeIndex(pd.to_datetime(np.atleast_1d(t_utc), utc=True))
-    doy = t.dayofyear.values
-    hr = (t.hour + t.minute / 60 + t.second / 3600).values
-    g = 2 * np.pi / 365 * (doy - 1 + (hr - 12) / 24)
-    eqt = 229.18 * (0.000075 + 0.001868 * np.cos(g) - 0.032077 * np.sin(g)
-                    - 0.014615 * np.cos(2 * g) - 0.040849 * np.sin(2 * g))
-    dec = (0.006918 - 0.399912 * np.cos(g) + 0.070257 * np.sin(g) - 0.006758 * np.cos(2 * g)
-           + 0.000907 * np.sin(2 * g) - 0.002697 * np.cos(3 * g) + 0.00148 * np.sin(3 * g))
-    ha = np.radians((hr * 60 + eqt + 4 * lon) / 4 - 180)
-    la = np.radians(lat)
-    cz = np.sin(la) * np.sin(dec) + np.cos(la) * np.cos(dec) * np.cos(ha)
-    return np.degrees(np.arcsin(np.clip(cz, -1, 1)))
-
-
-def log_cot(sun_el):
-    return np.log10(1 / np.tan(np.radians(sun_el)))
+# Where the sun was now lives in cloudFreeImages.solar, and is the NOAA/Meeus calculator rather
+# than the short series this module used to carry: the elevation is an input to the offset model
+# below, so an error in it is absorbed as a bias in the fit.  Re-exported under the old names,
+# which callers still use.  solar.solar_elevation_fourier is the series, for reproducing results.
+from .solar import log_cot, solar_elevation  # noqa: E402,F401
 
 
 # ------------------------------------------------------------------ reference

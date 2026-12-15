@@ -65,7 +65,15 @@ def test_offset_model_falls_back_to_sun():
     assert np.isclose(a, -0.4) and np.isclose(b, 1.3)
 
 
-def test_solar_elevation_matches_landsat_metadata():
-    # LC08 230/113 2019-10-01 14:27:28 UTC, scene-centre sun elevation 11.0 deg (MTL)
-    e = fc.solar_elevation(pd.Timestamp("2019-10-01 14:27:28", tz="UTC"), -1580e3, -260e3)
-    assert abs(e[0] - 11.0) < 1.0
+def test_solar_elevation_is_the_one_from_the_solar_module():
+    """fftcloud re-exports it; the accuracy is tested in test_solar.py against scene metadata.
+
+    Note the signature changed when it moved: a single time now gives back a float, where the
+    old series always returned a length-1 array.
+    """
+    from cloudFreeImages import solar
+
+    assert fc.solar_elevation is solar.solar_elevation and fc.log_cot is solar.log_cot
+    t = pd.Timestamp("2019-10-01 14:27:28", tz="UTC")
+    assert abs(fc.solar_elevation(t, -1580e3, -260e3) - 11.0) < 1.0      # scene-centre MTL value
+    assert np.shape(fc.solar_elevation([t, t], -1580e3, -260e3)) == (2,)

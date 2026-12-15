@@ -52,6 +52,7 @@ from .quality import PairQuality, QualityParams, pair_quality
 from .reference import Reference
 from .roi import ROI, ROIGrid, make_grid
 from .scene_parser import parse_scene_id
+from .solar import grid_north, log_cot, solar_elevation, sun_position
 from .scenes import (
     DT_BANDS,
     AcquisitionClearance,
@@ -85,6 +86,10 @@ __all__ = [
     "BandCoverage",
     "DT_BANDS",
     "parse_scene_id",
+    "sun_position",
+    "solar_elevation",
+    "grid_north",
+    "log_cot",
     "save_results",
     "load_results",
     "Results",
