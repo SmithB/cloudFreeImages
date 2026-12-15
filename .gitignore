@@ -264,3 +264,9 @@ notebooks/results/*/damage_ref/pan/
 # SlideRule ATL06-SR caches (rift_icesat2.py): a few MB each, re-queried in ~10 s.
 # traces.geojson is NOT ignored: those are hand-drawn centrelines.
 notebooks/results/*/rift_edges/icesat2_*.parquet
+# Pan bands of the digitizing projects (roi_digitize_qgis.py): ~85 MB each, rewritten from the
+# pan cache in seconds.  The *_features.gpkg beside them are NOT ignored: those are hand-digitized.
+notebooks/results/*/digitize/**/*.tif
+notebooks/results/*/digitize/**/*.aux.xml
+notebooks/results/*/digitize/**/*.gpkg-wal
+notebooks/results/*/digitize/**/*.gpkg-shm

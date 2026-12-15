@@ -211,6 +211,41 @@ season shift by about 1.6 per unit of log10 cot elev in the long bands and
 more in the short ones, so a little sun is left, most of it in blue (≈ 5–10 %
 of the stretch between a 15° and a 31° sun).
 
+`roi_digitize_qgis.py` makes a QGIS project for tracing features by hand on the
+clear images around one or more dates. Each date is a **set** — one group per
+clear descending overpass, holding its 15 m pan band (grey, its own 2–98 %
+stretch over the rift zone) and an editable `features` LineString layer with a
+`note` text field in its own GeoPackage. A set is mutually exclusive in itself,
+so clicking down it flips its images, and the sets are independent, so
+unchecking the top one drops straight through to the epoch below — a one-click
+A/B over the same ground. Each image's lines are in that image's frame — the
+Crosson rift zone moves ~900 m/yr. Existing GeoPackages are never overwritten:
+
+```bash
+python roi_digitize_qgis.py Crosson 2021.0 2025.0           # two epochs in one project
+python roi_digitize_qgis.py Crosson 2020-12-15 --days 60 --min-clear 0.8
+```
+
+Every set after the first also carries each earlier set's tracings forward, as
+a read-only `features_from_<year>` layer per image: `rift_advect.py` advects
+every vertex along the **ITS_LIVE v2 annual composites**, from the date of the
+image a line was drawn on to the date of the image it is shown on. The annual
+layers are calendar-year means of a sinusoidal fit, so each is placed at its
+year's midpoint and interpolated linearly in time between midpoints (a step
+every 1 January would kink each path) and bilinearly in space; vertices are
+stepped with midpoint RK2 at 10-day steps, which here agrees with a 1-day step
+to 0.11 m. Over 2021 → 2025 the Crosson ice carries a tracing ~3.8 km to the
+north-west, so without this a 2021 line lands nowhere near its feature. Those
+layers are derived, not hand labels, so unlike the `features` GeoPackages they
+*are* rewritten every run. They mark where the traced ice has gone, not what
+the rift now looks like — rifts open and lengthen as they travel, which is the
+signal, and the composites are a mean annual field, so seasonal swing (~30 m/yr
+amplitude here) is absent. Standalone, to see the drift it would apply:
+
+```bash
+python rift_advect.py results/crosson/digitize/2021.0/LC08_2020-11-26_p007_features.gpkg 2025-01-09
+```
+
 ## Notebooks
 
 | notebook | what it does |

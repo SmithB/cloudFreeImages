@@ -253,9 +253,9 @@ def build(spec_file: Path) -> None:
         app.exitQgis()
 
 
-def run_build(spec_file: Path) -> None:
-    """Call this file back under QGIS's Python to write the project."""
-    cmd = [str(QGIS_PYTHON), str(Path(__file__).resolve()), "--build", str(spec_file.resolve())]
+def run_build(spec_file: Path, script: str | Path = __file__) -> None:
+    """Call *script* (by default this file) back under QGIS's Python to write the project."""
+    cmd = [str(QGIS_PYTHON), str(Path(script).resolve()), "--build", str(spec_file.resolve())]
     if not QGIS_PYTHON.exists():
         raise SystemExit(f"no QGIS Python at {QGIS_PYTHON}; set $QGIS_PYTHON, or run\n  {' '.join(cmd)}")
     # GDAL_PAM_ENABLED=NO: loading a raster makes QGIS histogram it for a default stretch, and
