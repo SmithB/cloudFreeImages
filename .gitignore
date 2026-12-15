@@ -278,3 +278,6 @@ notebooks/results/*/surface_rms.log
 # Deliverable tarballs (crosson_fft_export, roi_surface_rms): each duplicates the directory
 # beside it, and surface_rms.tar additionally carries the rasters ignored above.
 notebooks/results/*/*.tar
+# The demonstration run of gl_water_workflow.ipynb: ~670 MB of imagery cache and the small
+# outputs beside it, all rebuilt by running the notebook.
+notebooks/results/umiamako_demo/

@@ -1,0 +1,99 @@
+{
+ "type": "FeatureCollection",
+ "crs": {
+  "type": "name",
+  "properties": {
+   "name": "urn:ogc:def:crs:EPSG::3413"
+  }
+ },
+ "features": [
+  {
+   "type": "Feature",
+   "properties": {
+    "name": "Umiamako_demo",
+    "note": "24 x 24 km box on Umiammakku Isbrae, Greenland: calving front at the south-west corner, the most-ponded part of the trunk to the north-east. Small enough that the whole workflow runs in about half an hour."
+   },
+   "geometry": {
+    "type": "Polygon",
+    "coordinates": [
+     [
+      [
+       -262000,
+       -1980000
+      ],
+      [
+       -238000,
+       -1980000
+      ],
+      [
+       -238000,
+       -1956000
+      ],
+      [
+       -262000,
+       -1956000
+      ],
+      [
+       -262000,
+       -1980000
+      ]
+     ]
+    ]
+   }
+  },
+  {
+   "type": "Feature",
+   "properties": {
+    "name": "Umiamako_trunk",
+    "note": "glacier outline (1374 km2), from shared-public/team_crevasse/MV/Umiammakku.geojson; ponds are grouped into regions only where they fall inside this"
+   },
+   "geometry": {
+    "type": "Polygon",
+    "coordinates": [
+     [
+      [
+       -256000.2,
+       -1981243.5
+      ],
+      [
+       -259293.2,
+       -1978583.7
+      ],
+      [
+       -256506.8,
+       -1965791.7
+      ],
+      [
+       -249920.8,
+       -1951099.7
+      ],
+      [
+       -238268.6,
+       -1937421.1
+      ],
+      [
+       -210024.7,
+       -1929188.5
+      ],
+      [
+       -201665.5,
+       -1942740.6
+      ],
+      [
+       -222563.5,
+       -1957052.5
+      ],
+      [
+       -234848.9,
+       -1971871.1
+      ],
+      [
+       -256000.2,
+       -1981243.5
+      ]
+     ]
+    ]
+   }
+  }
+ ]
+}

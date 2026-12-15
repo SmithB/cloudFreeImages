@@ -271,12 +271,108 @@ When LandsatLook's STAC has lost a scene that the S3 bucket still holds (as
 it has for LC09 2021-12-23 p007), the pan band is warped straight from the
 bucket's keys instead, with the same options and bit-identical results.
 
+## A Greenland glacier, where agreement stops working
+
+`notebooks/gl_*.py` do the same job for **Umiamako** (Umiammakku Isbræ, 71.7° N
+52.4° W), for any polygon in `greenland_ROI_polys.geojson`:
+
+```bash
+cd notebooks
+MALLOC_ARENA_MAX=2 python gl_stack.py Umiamako_front 4   # inventory, then cache every overpass
+python gl_classify.py Umiamako_front
+python gl_movie.py Umiamako_front
+```
+
+Everything is in **EPSG:3413**, and Landsat is natively UTM 22N here, so unlike
+EPSG:3031 there is no grid phase to land on and every pixel is resampled
+(cubic, to keep the finest band). `gl_stack.py` caches red, green, blue and
+`QA_PIXEL` per overpass, as reflectance over sin(sun elevation) at 30 m, beside
+the red band's spectra. The windows are **1.92 km every 240 m**, not Crosson's
+7.68 km every 480 m: the trunk is ~4 km wide between rock walls, and a 7.68 km
+window would mix ice, rock and fjord in one spectrum. `Umiamako_front`, a
+30 × 30 km box on the terminus, holds 1459 overpasses of which 784 are usable.
+
+**The partner bootstrap fails here, and the reason is worth stating.** Over
+Crosson the clear overpasses are the ones that agree with each other. Over
+Umiamako, whole-image agreement is 0.06–0.4 between clear overpasses and ~1.0
+between clear and overcast — but **0.4–0.7 between two overcast ones**.
+Featureless cloud has the same flat spectrum everywhere, so overcast vouches
+for overcast and the clear set fills with cloud. What does separate them is
+texture *level*: the median log power of the finest band is −4.6…−4.9 clear and
+−7.5…−8.4 under overcast, against a sun effect of ~0.3 across the season. A
+freely fitted scene offset hides exactly that, and would hide thin cloud with
+it, which mostly attenuates texture rather than replacing it.
+
+So `gl_classify.py` anchors on the level and compares each image with its
+neighbours in time:
+
+1. **Anchors** are overpasses within `LEVEL_DROP` = 1.0 of the most textured
+   overpass inside ±30 days, which also agree (≤ 0.45) with two other such
+   overpasses inside ±48 days. 303 of the 784 qualify.
+2. **One sun slope**, fitted to the offsets between anchor pairs: +0.65 per unit
+   `log10(cot elev)` over this box.
+3. **A reference per overpass** — per cell, the median of the sun-normalised
+   anchor spectra within ±24 days, itself excluded, widened until two anchors
+   cover the cell. Not a seasonal pool: a melt season changes the surface
+   underneath the reference as snow goes and bare ice, water and crevasses
+   appear.
+4. **Departure** = RMS over bands of (spectrum − sun-shifted reference −
+   offset), with the offset held inside ±0.25 so a veil over the whole scene
+   cannot be absorbed into it.
+5. **A threshold that follows the surface.** Clear overpasses depart from their
+   reference by 0.04–0.11 in April, when the surface is still, and 0.2–0.26 in
+   July–August. An overpass's *noise* is the median departure of the anchors
+   near it in time; a cell is cloudy at 3 × that noise, held within [0.25, 0.50],
+   and an anchor departing more than 2 × its own noise is demoted and the
+   references rebuilt, for up to 12 rounds. The thin veil of 2023-04-11 departs
+   0.26 — clear by a fixed 0.5, plainly not by its neighbours.
+6. **Two kinds of cell are reported but never scored.** Windows touching the
+   **fjord**, because open water and drifting icebergs agree with nothing; and
+   **smooth** ones, whose clear texture level is below −6.0, like the snow
+   plateau north-east of the glacier, where clear snow is as featureless as
+   overcast. Here that is 5 % fjord and 1 % smooth, leaving 14701 scored cells.
+
+The fjord comes from the velocity, not from the imagery: `gl_grimp.py` reads
+the **GRIMP v5** mosaics (NSIDC-0725/0727/0731) from NSIDC's S3 bucket, where a
+window over one glacier takes under a second, and the gaps in an annual mosaic
+are the fjord — GRIMP has velocity on rock, so a gap means water. Those
+mosaics stop with Dec 2022–Nov 2023, so later seasons fall back to
+[Smith & Sutterley's ATL14/15 ice masks](https://zenodo.org/records/23198759):
+pixels non-ice in any slice inside the season, less *land* — pixels non-ice in
+every slice that GRIMP gave a velocity in every year it covers. Over 2019–23,
+where both routes exist, they agree to within 1–3 km² of ~25. NSIDC hands out temporary S3 credentials against the
+EarthData login in `~/.netrc`, cached in `~/.cache/cloudfree`; GDAL takes
+credentials from the process environment, so **a process that reads GRIMP must
+not also read the requester-pays Landsat bucket** — those are two identities.
+
+`QA_PIXEL` is cached beside every overpass as a baseline, and the baseline does
+not hold: USGS Fmask flags a clear 2020-04-01 at 15 % while giving visibly
+cumulus-strewn frames 2–8 %.
+
+`gl_movie.py` writes the result as a movie — every overpass at least 75 % clear
+over the cells that can be judged, all frames on one stretch (reflectance over
+sin elevation, so brightness does not follow the sun through the season), with
+a grey veil over cloudy patches of **at least 10 km² after an opening**: on a
+clear day the test still flags scattered cells where the surface itself changed,
+on the melting trunk and in Rink Isbræ's crevasses, while cloud is broad. Each
+season opens on a silent-film title card.
+`results/umiamako_front/movie_2015-2026.mp4` is 212 frames over twelve seasons.
+
+`gl_water.py` maps standing water on those frames, into regions seeded by how
+often water appears. Water is `log(g/r) > 0.25` and `log(g/r) − log(b/g) > 0.12`
+on TOA reflectance; the usual `NDWI_ice` is useless here, because every sky-lit
+snow shadow passes it — shadow reddens evenly, as Rayleigh scattering requires,
+while water turns down sharply at red. The lakes themselves are flagged
+"cloudy" by the texture test, being surface change, so only the movie's broad
+veil patches are excluded.
+
 ## Notebooks
 
 | notebook | what it does |
 |---|---|
 | `pine_island_glacier_example.ipynb` | the method end to end, and saves its result |
 | `visual_check.ipynb` | mosaics the top overpasses and puts the verdict on the imagery, for marking up by hand |
+| `gl_water_workflow.ipynb` | the Greenland pipeline end to end, from a polygon file to mapped standing water, written for a reader new to the repository; runs two melt seasons over a 24 km box in an hour. Its own files are in `gl_water_workflow/` |
 
 ## Data access
 
