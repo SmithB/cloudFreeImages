@@ -368,8 +368,15 @@ def plot_series(name, area, lab, letters, grey, f):
     plt.close(fig)
 
 
-def write_geo(name, freq, lab, letters, out):
-    """water_frequency.tif and water_regions.geojson, EPSG:3413."""
+def write_geo(name, freq, lab, letters, area, out):
+    """water_frequency.tif and water_regions.geojson, EPSG:3413.
+
+    Each region's properties: its letter; footprint_km2; dist_km, its footprint centroid's
+    distance from the terminus point (gl_movie.POINT); views, the overpasses seeing
+    SEEN_MIN of it, and frame_views, those that are movie frames; max_water_km2 and
+    max_water_date, its largest water area and when; max_frequency, its wettest pixel's
+    share of the clear June-August frames; span, the seasons looked at.
+    """
     import rasterio
     from rasterio.features import shapes
     from shapely.geometry import mapping, shape
@@ -379,13 +386,25 @@ def write_geo(name, freq, lab, letters, out):
                        count=1, dtype="float32", crs=f"EPSG:{gs.EPSG}", transform=T, nodata=np.nan,
                        compress="deflate") as ds:
         ds.write(freq.astype("float32"), 1)
+    px, py = gm.POINT
     feats = []
     for j, L in enumerate(letters, 1):
-        geom = unary_union([shape(g) for g, v in shapes((lab == j).astype("uint8"), transform=T) if v == 1])
-        feats.append(dict(type="Feature", properties=dict(region=L), geometry=mapping(geom)))
+        m = lab == j
+        geom = unary_union([shape(g) for g, v in shapes(m.astype("uint8"), transform=T) if v == 1])
+        a = area[area.region == L]
+        top = a.loc[a.area_km2.idxmax()]
+        cx, cy = geom.centroid.x, geom.centroid.y
+        props = dict(region=L, footprint_km2=round(m.sum() * gs.RES ** 2 / 1e6, 2),
+                     dist_km=round(float(np.hypot(cx - px, cy - py)) / 1e3, 1),
+                     views=int(len(a)), frame_views=int(a.frame.sum()),
+                     max_water_km2=round(float(top.area_km2), 3), max_water_date=f"{top.date:%Y-%m-%d}",
+                     max_frequency=round(float(np.nanmax(np.where(m, freq, np.nan))), 3),
+                     span=f"{area.season.min()}-{area.season.max()}")
+        feats.append(dict(type="Feature", properties=props, geometry=mapping(geom)))
     (out / "water_regions.geojson").write_text(json.dumps(dict(
-        type="FeatureCollection", crs=dict(type="name", properties=dict(name=f"urn:ogc:def:crs:EPSG::{gs.EPSG}")),
-        features=feats)))
+        type="FeatureCollection", name=f"{name.lower()}_water_regions",
+        crs=dict(type="name", properties=dict(name=f"urn:ogc:def:crs:EPSG::{gs.EPSG}")),
+        features=feats), indent=1))
 
 
 # ------------------------------------------------------------------ main
@@ -421,7 +440,7 @@ def main(name: str, workers: int):
     span = f"{summ.season.min()}-{summ.season.max()}"
     plot_map(name, freq, lab, letters, fjord, grey, grey_key, int(melt.sum()), span, wd / "water_frequency.png")
     plot_series(name, area, lab, letters, grey, wd / "water_regions.png")
-    write_geo(name, freq, lab, letters, wd)
+    write_geo(name, freq, lab, letters, area, wd)
     print(f"wrote {wd}/water_frequency.png, water_regions.png, water_area.csv, .tif, .geojson", flush=True)
 
 
