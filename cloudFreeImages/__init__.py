@@ -1,15 +1,29 @@
-"""Find cloud-free Landsat and Sentinel-2 scenes over ice using ITS_LIVE.
+"""Find cloud-free Landsat and Sentinel-2 imagery over ice.
 
-ITS_LIVE feature tracking only produces a match where both source images
-showed real ground, which makes match coverage a proxy for clear sky.  The
-proxy leaks, though: a match can lock onto something that is not the ice
+Cloud takes the texture away.  An ice surface has structure at every scale,
+and cloud and haze scatter light back before it has reached the ground, so
+that structure fades long before a scene looks obviously cloudy.  Each
+image's red band is therefore cut into overlapping windows and measured in
+octave wavelength bands (:mod:`cloudFreeImages.fftspectra`), and a patch of
+ground is called cloudy when its spectrum departs from a clear reference for
+that same ground (:mod:`cloudFreeImages.fftcloud`).  Verdicts come out every
+few hundred metres, so the clear half of a scene is usable as such.  The
+per-site pipelines built on this live in ``notebooks/roi_*.py`` (Antarctic)
+and ``notebooks/gl_*.py`` (Greenland); see the README.
+
+The package began from a different idea, which still works and is still
+exported: ITS_LIVE feature tracking only produces a match where both source
+images showed real ground, which makes match coverage a proxy for clear sky.
+The proxy leaks, though: a match can lock onto something that is not the ice
 surface, and those matches are what let an obviously cloudy scene score
 well.  So every matched pixel is also tested against the ITS_LIVE velocity
 composite — a credible match has to describe a plausible surface velocity,
 smooth and close to the long-term mean.  See :mod:`cloudFreeImages.quality`.
+Reach for it when the question is which image *pairs* will track, or when a
+velocity product covers the area and the imagery is not worth downloading.
 
-Quickstart
-----------
+Quickstart (the ITS_LIVE route)
+-------------------------------
 ::
 
     from cloudFreeImages import ROI, pair_quality, scene_clearance
