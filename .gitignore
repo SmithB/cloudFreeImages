@@ -275,3 +275,6 @@ notebooks/results/*/digitize/**/*.gpkg-shm
 notebooks/results/*/surface_rms/**/*.tif
 notebooks/results/*/surface_rms/**/*.aux.xml
 notebooks/results/*/surface_rms.log
+# Deliverable tarballs (crosson_fft_export, roi_surface_rms): each duplicates the directory
+# beside it, and surface_rms.tar additionally carries the rasters ignored above.
+notebooks/results/*/*.tar
