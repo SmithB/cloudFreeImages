@@ -246,6 +246,31 @@ amplitude here) is absent. Standalone, to see the drift it would apply:
 python rift_advect.py results/crosson/digitize/2021.0/LC08_2020-11-26_p007_features.gpkg 2025-01-09
 ```
 
+`roi_surface_rms.py` turns the clear pan images around 1 January of each year
+asked for into **surface-variability rasters**: every descending overpass
+within 61 days whose polygon the FFT test calls ≥ 90 % clear (the clearest one
+if none is), as a local mean and a local RMS of B8 TOA reflectance under a
+200 m Gaussian, on one 100 m grid (edges on multiples of 100 m in EPSG:3031):
+
+```bash
+python roi_surface_rms.py Crosson 2021 2022 2025
+python roi_surface_rms.py Crosson 2023 --days 45 --min-clear 0.95
+```
+
+`rms = sqrt(G*I² − (G*I)²)` is the Gaussian-weighted standard deviation about
+the local mean, so `rms² + mean²` gives back `G*I²`; it is computed at 15 m as a
+normalised convolution and sampled bilinearly at the 100 m centres (a 200 m
+Gaussian leaves 3e-9 of the power at that grid's Nyquist). Reflectance is *not*
+sun-corrected, so both scale with sin(elevation) and their ratio does not.
+Each GeoTIFF carries `SUN_ELEVATION` / `SUN_AZIMUTH` at the polygon's centroid
+(NOAA solar calculator; it matches the MTL's scene-centre angles to 0.01°),
+`SUN_AZIMUTH_GRID` (clockwise from grid +y, for hillshading), the MTL's
+per-scene angles and the product ids. A third file, `_clear.tif`, is the FFT
+test's cloud call on the same grid; the rms and mean are not masked by it.
+When LandsatLook's STAC has lost a scene that the S3 bucket still holds (as
+it has for LC09 2021-12-23 p007), the pan band is warped straight from the
+bucket's keys instead, with the same options and bit-identical results.
+
 ## Notebooks
 
 | notebook | what it does |

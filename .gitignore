@@ -270,3 +270,8 @@ notebooks/results/*/digitize/**/*.tif
 notebooks/results/*/digitize/**/*.aux.xml
 notebooks/results/*/digitize/**/*.gpkg-wal
 notebooks/results/*/digitize/**/*.gpkg-shm
+# Surface-variability rasters (roi_surface_rms.py): ~2-4 MB an overpass, rebuilt from the pan cache
+# in about a minute each.  index.csv and the contact sheets beside them stay.
+notebooks/results/*/surface_rms/**/*.tif
+notebooks/results/*/surface_rms/**/*.aux.xml
+notebooks/results/*/surface_rms.log
