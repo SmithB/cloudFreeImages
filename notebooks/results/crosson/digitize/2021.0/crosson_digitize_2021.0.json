@@ -1,0 +1,103 @@
+{
+ "project": "crosson_digitize_2021.0.qgz",
+ "crs": "EPSG:3031",
+ "title": "Crosson: clear images around 2021.0, for digitizing",
+ "group": "clear Landsat pan, 15 m: 2020-11-26 to 2021-03-18",
+ "abstract": "Descending Landsat overpasses within 90 days of 2021-01-01 whose rift zone the FFT test called at least 50% clear (summary.csv).  Pan band B8 as DN, each on its own 2-98 % stretch over the rift zone.  Each image has its own 'features' LineString layer with a 'note' text attribute, in that image's frame: the rift zone moves ~850 m/yr (ITS_LIVE 2021 median), so features shift ~2.3 m/day between images.  Scenes are L1GT, so registration between them is not guaranteed.",
+ "extent": [
+  -1577517.5260992981,
+  -641269.769109115,
+  -1485649.16350937,
+  -530804.5719868129
+ ],
+ "visible": 2,
+ "layer": "features",
+ "field": "note",
+ "vectors": [
+  {
+   "name": "Crosson polygon",
+   "source": "../../../../P7F907_916_ROI_polys.geojson",
+   "subset": "\"name\" = 'Crosson'",
+   "color": "0,191,255",
+   "line": "solid"
+  },
+  {
+   "name": "rift zone (zones.geojson)",
+   "source": "../../zones.geojson",
+   "color": "255,255,0",
+   "line": "dash"
+  }
+ ],
+ "images": [
+  {
+   "name": "2020-11-26  LC08 p007  sun 28.5 deg up, az 62.8  (rift zone 97% clear)",
+   "key": "LC08 2020-11-26 p007",
+   "pan": "LC08_2020-11-26_p007_B8.tif",
+   "stretch": [
+    23385.0,
+    28888.0
+   ],
+   "features": "LC08_2020-11-26_p007_features.gpkg"
+  },
+  {
+   "name": "2020-12-05  LC08 p006  sun 29.7 deg up, az 64.0  (rift zone 95% clear)",
+   "key": "LC08 2020-12-05 p006",
+   "pan": "LC08_2020-12-05_p006_B8.tif",
+   "stretch": [
+    23015.0,
+    28577.0
+   ],
+   "features": "LC08_2020-12-05_p006_features.gpkg"
+  },
+  {
+   "name": "2020-12-12  LC08 p007  sun 30.1 deg up, az 65.0  (rift zone 97% clear)",
+   "key": "LC08 2020-12-12 p007",
+   "pan": "LC08_2020-12-12_p007_B8.tif",
+   "stretch": [
+    23824.0,
+    29161.0
+   ],
+   "features": "LC08_2020-12-12_p007_features.gpkg"
+  },
+  {
+   "name": "2021-01-22  LC08 p006  sun 25.6 deg up, az 68.5  (rift zone 60% clear)",
+   "key": "LC08 2021-01-22 p006",
+   "pan": "LC08_2021-01-22_p006_B8.tif",
+   "stretch": [
+    14214.0,
+    25977.0
+   ],
+   "features": "LC08_2021-01-22_p006_features.gpkg"
+  },
+  {
+   "name": "2021-02-23  LC08 p006  sun 15.9 deg up, az 66.4  (rift zone 96% clear)",
+   "key": "LC08 2021-02-23 p006",
+   "pan": "LC08_2021-02-23_p006_B8.tif",
+   "stretch": [
+    12855.0,
+    17700.0
+   ],
+   "features": "LC08_2021-02-23_p006_features.gpkg"
+  },
+  {
+   "name": "2021-03-11  LC08 p006  sun 10.1 deg up, az 64.1  (rift zone 96% clear)",
+   "key": "LC08 2021-03-11 p006",
+   "pan": "LC08_2021-03-11_p006_B8.tif",
+   "stretch": [
+    9063.0,
+    12883.0
+   ],
+   "features": "LC08_2021-03-11_p006_features.gpkg"
+  },
+  {
+   "name": "2021-03-18  LC08 p007  sun 7.5 deg up, az 63.0  (rift zone 82% clear)",
+   "key": "LC08 2021-03-18 p007",
+   "pan": "LC08_2021-03-18_p007_B8.tif",
+   "stretch": [
+    7743.0,
+    11644.0
+   ],
+   "features": "LC08_2021-03-18_p007_features.gpkg"
+  }
+ ]
+}

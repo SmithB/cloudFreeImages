@@ -1,0 +1,134 @@
+{
+ "type": "FeatureCollection",
+ "name": "greenland_ROI_polys",
+ "crs": {
+  "type": "name",
+  "properties": {
+   "name": "urn:ogc:def:crs:EPSG::3413"
+  }
+ },
+ "features": [
+  {
+   "type": "Feature",
+   "properties": {
+    "name": "Umiamako",
+    "note": "movie frame: Umiamako trunk, terminus and fjord, Rink Isbrae terminus at the east edge"
+   },
+   "geometry": {
+    "type": "Polygon",
+    "coordinates": [
+     [
+      [
+       -270000,
+       -1990000
+      ],
+      [
+       -205000,
+       -1990000
+      ],
+      [
+       -205000,
+       -1930000
+      ],
+      [
+       -270000,
+       -1930000
+      ],
+      [
+       -270000,
+       -1990000
+      ]
+     ]
+    ]
+   }
+  },
+  {
+   "type": "Feature",
+   "properties": {
+    "name": "Umiamako_trunk",
+    "note": "copied from shared-public/team_crevasse/MV/Umiammakku.geojson"
+   },
+   "geometry": {
+    "type": "Polygon",
+    "coordinates": [
+     [
+      [
+       -256000.2,
+       -1981243.5
+      ],
+      [
+       -259293.2,
+       -1978583.7
+      ],
+      [
+       -256506.8,
+       -1965791.7
+      ],
+      [
+       -249920.8,
+       -1951099.7
+      ],
+      [
+       -238268.6,
+       -1937421.1
+      ],
+      [
+       -210024.7,
+       -1929188.5
+      ],
+      [
+       -201665.5,
+       -1942740.6
+      ],
+      [
+       -222563.5,
+       -1957052.5
+      ],
+      [
+       -234848.9,
+       -1971871.1
+      ],
+      [
+       -256000.2,
+       -1981243.5
+      ]
+     ]
+    ]
+   }
+  },
+  {
+   "type": "Feature",
+   "properties": {
+    "name": "Umiamako_front",
+    "note": "30 x 30 km movie frame; the terminus point (71 42'41\"N 52 26'56\"W) lies 2 km north-east of its lower-left corner"
+   },
+   "geometry": {
+    "type": "Polygon",
+    "coordinates": [
+     [
+      [
+       -260370,
+       -1982028
+      ],
+      [
+       -230370,
+       -1982028
+      ],
+      [
+       -230370,
+       -1952028
+      ],
+      [
+       -260370,
+       -1952028
+      ],
+      [
+       -260370,
+       -1982028
+      ]
+     ]
+    ]
+   }
+  }
+ ]
+}

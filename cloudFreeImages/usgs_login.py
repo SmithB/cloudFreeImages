@@ -7,8 +7,8 @@ cookie.
 
 Usage
 -----
-    python -m itslive_cloudfree.usgs_login
-    python -m itslive_cloudfree.usgs_login --username myuser --cookie-file ~/.usgs_cookies.txt
+    python -m cloudFreeImages.usgs_login
+    python -m cloudFreeImages.usgs_login --username myuser --cookie-file ~/.usgs_cookies.txt
 
 After the script succeeds it prints the environment variables you need to set
 so that GDAL/rasterio picks up the cookies automatically:
@@ -65,7 +65,7 @@ def login(username: str, password: str, cookie_file: Path) -> None:
         If login fails or the resulting cookie does not grant access.
     """
     session = requests.Session()
-    session.headers["User-Agent"] = "itslive-cloudfree/0.1"
+    session.headers["User-Agent"] = "cloudFreeImages/0.1"
 
     csrf = _get_csrf(session)
 
@@ -75,14 +75,21 @@ def login(username: str, password: str, cookie_file: Path) -> None:
         allow_redirects=True,
         timeout=15,
     )
-    resp.raise_for_status()
-
-    # ERS redirects to the home page on success; a failed login stays on /login.
-    if resp.url.rstrip("/").endswith("/login"):
+    # ERS answers a rejected login with 401 and re-renders the form, so this
+    # has to be caught before raise_for_status turns it into a traceback.
+    # On success it redirects away from /login.
+    if resp.status_code in (401, 403) or resp.url.rstrip("/").endswith("/login"):
         raise RuntimeError(
-            "Login failed — check your username and password.\n"
-            "Register at https://ers.cr.usgs.gov/register if you don't have an account."
+            "Login failed — ERS rejected the credentials.\n"
+            "  * Use your ERS *username*, not the email address you registered with.\n"
+            "  * Check the password at https://ers.cr.usgs.gov/password/update\n"
+            "  * If your account uses an MFA passkey, this script cannot log in;\n"
+            "    ERS still accepts username/password via the 'Sign in with USGS\n"
+            "    Password' button, so verify that path works in a browser first.\n"
+            "  * No account? Register at https://ers.cr.usgs.gov/register"
         )
+
+    resp.raise_for_status()
 
     # Verify the cookie actually grants access to a protected asset.
     check = session.head(_TEST_URL, allow_redirects=True, timeout=15)
@@ -135,7 +142,7 @@ def login(username: str, password: str, cookie_file: Path) -> None:
 
 def _parse_args(argv=None) -> argparse.Namespace:
     p = argparse.ArgumentParser(
-        prog="itslive-usgs-login",
+        prog="cloudfreeimages-usgs-login",
         description=(
             "Log in to USGS EarthExplorer (ERS) and save session cookies so that "
             "GDAL/rasterio can download LandsatLook assets without prompting for "

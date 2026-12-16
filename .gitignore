@@ -216,3 +216,71 @@ __marimo__/
 
 # Streamlit
 .streamlit/secrets.toml
+
+# cached texture stacks (large)
+notebooks/results/stack_2019_20/stack_*.pkl
+
+# FFT spectral test: large arrays, rebuilt by notebooks/fft_stack_*.py and fft_landsat_stack.py
+notebooks/results/spectral_fft/spectra.npz
+notebooks/results/spectral_fft/classify.npz
+notebooks/results/spectral_fft/itslive_clearance.pkl
+notebooks/results/spectral_fft_landsat/classify.npz
+notebooks/results/spectral_fft_landsat/classify_vouched.npz
+.ipynb_checkpoints/
+notebooks/results/spectral_fft/classify_vouched.npz
+notebooks/results/spectral_fft*/velocity_epoch.npz
+notebooks/results/fft_window_test/*.npz
+notebooks/results/fft_reference_options/landsat_spectra.npz
+notebooks/results/fft_reference_options/landsat_dep_*.npz
+notebooks/results/fft_reference_options/departures_*.npz
+notebooks/results/fft_reference_options/spectra_*.npz
+notebooks/results/fft_cloud/classify.npz
+notebooks/results/fft_cloud/landsat_spectra.npz
+notebooks/results/landsat_history/cache/
+notebooks/results/landsat_history/classify.npz
+notebooks/results/landsat_history/draft/
+# Movies are 1-107 MB (over GitHub's 100 MB limit); rebuild with fft_landsat_history.py
+notebooks/results/landsat_history/*.mp4
+
+# Per-ROI Landsat spectra caches and classifier output (roi_fft.py / roi_classify.py): GB-scale,
+# rebuilt from S3 in about an hour
+notebooks/results/*/cache/
+notebooks/results/*/classify.npz
+# Panchromatic scale maps (roi_scalemap.py): ~0.8 MB an overpass of derived raster, rebuilt in minutes;
+# likewise the colour and cloud-veil rasters of roi_scalemap_qgis.py, and the .aux.xml QGIS leaves
+notebooks/results/*/scalemap/**/*.tif
+notebooks/results/*/scalemap/**/*.aux.xml
+notebooks/results/*/movie_*.mp4
+notebooks/results/*/stack.log
+notebooks/results/*/grimp_*.npz
+# Advected reference damage (roi_damage_ref.py): velocity.npz is a window of the ITS_LIVE
+# mosaics and the rest is derived from the Zenodo archive; pairing.csv and the figures stay.
+notebooks/results/*/damage_ref/velocity.npz
+notebooks/results/*/damage_ref/npz/
+notebooks/results/*/damage_ref/advected/
+# Panchromatic bands the region labeller crops from, re-fetched from S3 in ~20 s each.
+# region_labels.npz is NOT ignored: those are hand labels and cannot be rebuilt.
+notebooks/results/*/damage_ref/pan/
+# SlideRule ATL06-SR caches (rift_icesat2.py): a few MB each, re-queried in ~10 s.
+# traces.geojson is NOT ignored: those are hand-drawn centrelines.
+notebooks/results/*/rift_edges/icesat2_*.parquet
+# Pan bands of the digitizing projects (roi_digitize_qgis.py): ~85 MB each, rewritten from the
+# pan cache in seconds.  The *_features.gpkg beside them are NOT ignored: those are hand-digitized.
+notebooks/results/*/digitize/**/*.tif
+notebooks/results/*/digitize/**/*.aux.xml
+notebooks/results/*/digitize/**/*.gpkg-wal
+notebooks/results/*/digitize/**/*.gpkg-shm
+# Surface-variability rasters (roi_surface_rms.py): ~2-4 MB an overpass, rebuilt from the pan cache
+# in about a minute each.  index.csv and the contact sheets beside them stay.
+notebooks/results/*/surface_rms/**/*.tif
+notebooks/results/*/surface_rms/**/*.aux.xml
+notebooks/results/*/surface_rms.log
+# Deliverable tarballs (crosson_fft_export, roi_surface_rms): each duplicates the directory
+# beside it, and surface_rms.tar additionally carries the rasters ignored above.
+notebooks/results/*/*.tar
+# The demonstration run of gl_water_workflow.ipynb: ~670 MB of imagery cache and the small
+# outputs beside it, all rebuilt by running the notebook.
+notebooks/results/umiamako_demo/
+# Classifier re-run over every coastal pass, the triaged-out ones included (triage_examples.py):
+# 12 MB, rebuilt in under a minute from the umiamako_demo cache it links to.
+notebooks/results/triage_examples/coast_all/

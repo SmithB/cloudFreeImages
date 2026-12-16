@@ -1,0 +1,55 @@
+# Development environment for cloudFreeImages.
+#
+#   mamba env create -f environment.yml -p /home/jovyan/envs/cloudfree
+#   /home/jovyan/envs/cloudfree/bin/python -m pip install -e . --no-deps
+#
+# Install into persistent storage (e.g. /home/jovyan/envs), not the JupyterHub
+# base env at /srv/conda — that one lives on the container overlay and is lost
+# whenever the server restarts or the image is rebuilt.
+name: cloudfree
+channels:
+  - conda-forge
+dependencies:
+  - python=3.12
+
+  # Core: reading ITS_LIVE datacubes and composites from S3.
+  - numpy>=1.24
+  - pandas>=2.0
+  - pyproj>=3.4
+  - scipy>=1.10
+  - xarray>=2023.1
+  - zarr>=2.14
+  - s3fs>=2023.1
+  - fsspec>=2023.1
+  # xarray needs a chunk manager because cube.py opens cubes with chunks={}.
+  - dask>=2023.1
+  # Source granule NetCDFs, for pair_quality(source="granules").
+  - h5py>=3.8
+
+  # viz extra
+  - matplotlib>=3.7
+  - tqdm>=4.65
+  # Interactive figures, so polygons can be drawn on the imagery in
+  # visual_check.ipynb (`%matplotlib widget`).  The JupyterLab side needs a
+  # matching jupyterlab_widgets/ipympl, which the hub image already carries.
+  - ipywidgets>=8
+  - ipympl>=0.9
+
+  # download extra — fetching the source imagery.
+  # gdal supplies the `osgeo` bindings that downloader.py imports; rasterio
+  # does NOT provide them, and pip-installing gdal needs system libs, so it is
+  # pinned here rather than in pyproject's extras.
+  - gdal>=3.4
+  - rasterio>=1.3
+  - pystac-client>=0.7
+  - requests>=2.28
+
+  # dev extra
+  - pytest>=7
+  - pytest-mock>=3
+
+  # Jupyter kernel, so the notebooks can run against this env.
+  # nbconvert lets the notebooks be executed headlessly for verification.
+  - ipykernel
+  - nbconvert
+  - nbclient
