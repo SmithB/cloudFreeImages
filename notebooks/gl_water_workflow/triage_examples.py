@@ -237,6 +237,7 @@ def seam_text(tables: dict) -> str:
 
 # ------------------------------------------------------------------ figures
 INK, INK2, RULE = "#191919", "#666666", "#d9d9d9"
+NODATA_RGB = np.array([0xe6, 0xe6, 0xe6]) / 255     # light grey where a thumbnail has no data
 COLOUR = {"clear": "#257de0", "mixed": "#9c9c9c", "cloudy": "#f47230"}
 
 
@@ -326,45 +327,55 @@ def example_figure(name: str, t: pd.DataFrame, site: str, truth_col_title: str, 
     from scipy import ndimage as ndi
     grey_cm = matplotlib.colormaps["gray"].copy()
     grey_cm.set_bad("#e6e6e6")
-    fig, axes = plt.subplots(4, 3, figsize=(10.5, 14.2))
+    fig, axes = plt.subplots(4, 4, figsize=(14, 14.2))
+    empty = []
     for row, (truth, reject, label) in enumerate(OUTCOMES):
         r = pick(t, truth, reject)
         ax0 = axes[row, 0]
         ax0.set_ylabel(label, fontsize=10, color=INK, labelpad=10, fontweight="bold")
         if r is None:
             n = int(((t.truth == truth)).sum())
-            for ax in axes[row]:
-                ax.set_xticks([]); ax.set_yticks([])
-                for s in ax.spines.values():
-                    s.set_color(RULE)
-            axes[row, 1].text(0.5, 0.5, f"no such overpass\n(none of the {n} {truth} ones was "
-                              f"{'rejected' if reject else 'kept'})", ha="center", va="center",
-                              fontsize=9, color=INK2, transform=axes[row, 1].transAxes)
+            ax0.set_xticks([]); ax0.set_yticks([])          # frameless, keeping the row label
+            for s in ax0.spines.values():
+                s.set_visible(False)
+            for ax in axes[row, 1:]:
+                ax.axis("off")
+            empty.append((row, f"no such overpass\n(none of the {n} {truth} ones was "
+                               f"{'rejected' if reject else 'kept'})"))
             continue
-        g = gs.browse_grey(r.ids, name)
-        ax0.imshow(np.ma.masked_invalid(stretch(g)), cmap=grey_cm, vmin=0, vmax=1)
+        rgb = gs.browse_rgb(r.ids, name)
+        g = rgb.mean(-1)                                   # exactly what browse_texture measures
+        shown = np.where(np.isfinite(rgb), rgb / 255, NODATA_RGB)
+        ax0.imshow(shown, interpolation="nearest")
+        ax0.set_title(f"thumbnail in colour, 256 m, as stored\n{r.key}, catalogue {r.catalog_cc:.0f} % cloud",
+                      fontsize=8.5, color=INK)
+        ax1 = axes[row, 1]
+        ax1.imshow(np.ma.masked_invalid(stretch(g)), cmap=grey_cm, vmin=0, vmax=1, interpolation="nearest")
         m = ndi.binary_erosion(np.isfinite(g), iterations=gs.BROWSE_EDGE)
         if not m.all():
-            ax0.contour(m.astype(float), levels=[0.5], colors=["#f2a600"], linewidths=1.0)
-        ax0.set_title(f"thumbnail, 256 m: what the test sees\nscore {r.browse_rel:.2f} -> "
+            ax1.contour(m.astype(float), levels=[0.5], colors=["#f2a600"], linewidths=1.0)
+        ax1.set_title(f"the same in grey, stretched: what the test measures\nscore {r.browse_rel:.2f} -> "
                       f"{'REJECTED' if r.thumb_reject else 'kept'}", fontsize=8.5, color=INK)
-        axes[row, 1].imshow(np.ma.masked_invalid(stretch(red_band(name, r.key))), cmap=grey_cm, vmin=0, vmax=1)
-        axes[row, 1].set_title(f"red band, 30 m: what is there\n{r.key}, catalogue {r.catalog_cc:.0f} % cloud",
-                               fontsize=8.5, color=INK)
-        truth_panel(axes[row, 2], r)
+        axes[row, 2].imshow(np.ma.masked_invalid(stretch(red_band(name, r.key))), cmap=grey_cm, vmin=0, vmax=1)
+        axes[row, 2].set_title("red band, 30 m, stretched: what is there", fontsize=8.5, color=INK)
+        truth_panel(axes[row, 3], r)
         for ax in axes[row]:
             ax.set_xticks([]); ax.set_yticks([])
             for s in ax.spines.values():
                 s.set_color(RULE)
     fig.suptitle(site, fontsize=12, color=INK, x=0.02, ha="left")
-    fig.text(0.02, 0.005, note + "\n\nEach image has its own 2-98 % grey stretch, so a featureless scene "
-             "still shows its faint structure: the scores, not the look, say how much texture there is.\n"
-             "Yellow line on a thumbnail: the part the test measures (1 km is left out along missing data); "
-             f"light grey: no data.  Score = texture ÷ the most textured\nthumbnail within {gs.BROWSE_DAYS} "
-             f"days; rejected below {gs.BROWSE_REL:g}.  Examples are the plainest case of each outcome.",
-             fontsize=7.5, color=INK2, va="bottom")
-    axes[0, 2].set_title(truth_col_title + "\n" + axes[0, 2].get_title(), fontsize=8.5, color=INK)
-    plt.tight_layout(rect=(0, 0.075, 1, 0.975))
+    fig.text(0.02, 0.005, note + "\n\nThe colour thumbnail is shown as the JPEG stores it, unstretched.  "
+             "Every grey image has its own 2-98 % stretch, so a featureless scene still shows its faint "
+             "structure:\nthe scores, not the look, say how much texture there is.  The test measures the "
+             "mean of the thumbnail's three colours.  Yellow line: the part it measures (1 km is left out\n"
+             f"along missing data); light grey: no data.  Score = texture ÷ the most textured thumbnail within "
+             f"{gs.BROWSE_DAYS} days; rejected below {gs.BROWSE_REL:g}.  Examples are the plainest case of "
+             "each outcome.", fontsize=7.5, color=INK2, va="bottom")
+    axes[0, 3].set_title(truth_col_title + "\n" + axes[0, 3].get_title(), fontsize=8.5, color=INK)
+    plt.tight_layout(rect=(0, 0.085, 1, 0.975))
+    for row, text in empty:                      # one label centred on the empty row, after layout
+        a, b = axes[row, 1].get_position(), axes[row, 2].get_position()
+        fig.text((a.x1 + b.x0) / 2, (a.y0 + a.y1) / 2, text, ha="center", va="center", fontsize=9, color=INK2)
     f = OUT / f"triage_examples_{name.lower()}.png"
     plt.savefig(f, dpi=90)
     plt.close(fig)

@@ -220,8 +220,8 @@ def browse_grid(name: str):
                        np.arange(y1 - BROWSE_STEP / 2, y0, -BROWSE_STEP))
 
 
-def browse_grey(ids: str, name: str, trim: int = 0) -> np.ndarray:
-    """An overpass's browse JPEGs sampled on :func:`browse_grid`: 0-255 grey, NaN where none.
+def browse_rgb(ids: str, name: str, trim: int = 0) -> np.ndarray:
+    """An overpass's browse JPEGs in colour, sampled on :func:`browse_grid`: (ny, nx, 3), 0-255, NaN where none.
 
     The scenes of one overpass are stitched first come, first served, and a JPEG's fill is not
     exactly 0 near its edge: compression leaves a band of values 1-20 there, which wins over the
@@ -239,7 +239,7 @@ def browse_grey(ids: str, name: str, trim: int = 0) -> np.ndarray:
     from scipy import ndimage as ndi
 
     X, Y = browse_grid(name)
-    grey = np.full(X.shape, np.nan, "float32")
+    rgb = np.full(X.shape + (3,), np.nan, "float32")
     for pid in ids.split(";"):
         p, r, y = pid[10:13], pid[13:16], pid[17:21]
         base = f"/vsis3/{S3[5:]}/{y}/{p}/{r}/{pid}/{pid}"
@@ -248,16 +248,23 @@ def browse_grey(ids: str, name: str, trim: int = 0) -> np.ndarray:
             continue
         d = json.loads(meta)["properties"]
         T, shape, epsg = d["proj:transform"], d["proj:shape"], d["proj:epsg"]
-        im = np.asarray(Image.open(io.BytesIO(jpg)).convert("RGB"), dtype="float32").mean(-1)
+        im = np.asarray(Image.open(io.BytesIO(jpg)).convert("RGB"), dtype="float32")
+        valid = im.mean(-1) > 0                                            # 0 is the scene's fill
         if trim:
-            im = np.where(ndi.binary_erosion(ndi.binary_fill_holes(im > 0), iterations=trim), im, 0)
+            valid = ndi.binary_erosion(ndi.binary_fill_holes(valid), iterations=trim)
         u, v = Transformer.from_crs(EPSG, epsg, always_xy=True).transform(X, Y)
         c = np.round((u - T[2]) / T[0] * (im.shape[1] / shape[1])).astype(int)
         rr = np.round((v - T[5]) / T[4] * (im.shape[0] / shape[0])).astype(int)
         ok = (c >= 0) & (c < im.shape[1]) & (rr >= 0) & (rr < im.shape[0])
-        g = np.where(ok, im[np.clip(rr, 0, im.shape[0] - 1), np.clip(c, 0, im.shape[1] - 1)], np.nan)
-        grey = np.where(np.isfinite(grey), grey, np.where(g > 0, g, np.nan))   # 0 is the scene's fill
-    return grey
+        rc, cc = np.clip(rr, 0, im.shape[0] - 1), np.clip(c, 0, im.shape[1] - 1)
+        new = ok & valid[rc, cc] & ~np.isfinite(rgb[..., 0])
+        rgb[new] = im[rc[new], cc[new]]
+    return rgb
+
+
+def browse_grey(ids: str, name: str, trim: int = 0) -> np.ndarray:
+    """:func:`browse_rgb` as the mean of its three channels: 0-255 grey, NaN where none."""
+    return browse_rgb(ids, name, trim).mean(-1)
 
 
 def browse_texture(args) -> tuple[str, float, float]:
