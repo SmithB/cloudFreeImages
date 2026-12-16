@@ -92,7 +92,10 @@ def load(name: str):
     inv = pd.read_csv(gs.inventory_file(name))
     inv["date"] = pd.to_datetime(inv.date, utc=True, format="ISO8601")
     files = {f.stem.replace("_", " "): f for f in gs.cache_dir(name).glob("*.npz") if ".part" not in f.name}
-    meta = inv[inv.key.isin(files)].sort_values("date").reset_index(drop=True)
+    # Only what the inventory still selects: a cache built before gl_stack.triage existed can
+    # hold overpasses it would now skip, and classifying them would not match a fresh run.
+    meta = gs.selected(inv)
+    meta = meta[meta.key.isin(files)].sort_values("date").reset_index(drop=True)
     P = None
     for i, k in enumerate(meta.key):
         with np.load(files[k]) as z:

@@ -21,6 +21,11 @@ Run from notebooks/:
 
     MALLOC_ARENA_MAX=2 python gl_stack.py Umiamako [workers] [--inventory-only]
 
+Overpasses that are not worth downloading are rejected first from their catalogue cloud cover
+and their browse images (:func:`triage`).  Over interior ice pass ``--no-triage``: both rules
+are set on coastal ice and both fail over smooth snow, the browse one by preferring the cloudy
+passes.  ``--no-browse`` and ``--no-catalogue`` turn off one rule each.
+
 Overpasses already cached are skipped, so a stopped run can be restarted.
 """
 from __future__ import annotations
@@ -156,6 +161,154 @@ def warp(ids: list[str], band: str, name: str, resampling: str) -> np.ndarray:
     return ds.GetRasterBand(1).ReadAsArray()
 
 
+# ------------------------------------------------------------------ triage, before downloading
+# A band is ~90 MB and an overpass ~45 s; the browse JPEG beside it in the same bucket is 51 kB
+# and 0.3 s, at 256 m a pixel.  That is too coarse to say which ground is clear, but ample to
+# say that nothing here is worth 90 MB.  Two rules, both set so that they reject only what the
+# full test would have thrown away anyway (measured over Umiamako 2023-24, 179 passes: together
+# they reject 37% and lose none of the 57 usable images, nor any of the 68 reference images):
+#
+# - the catalogue's own cloud cover, which costs nothing since it is already in the inventory.
+#   It describes the whole 180 km scene rather than the box, so it cannot say that a pass IS
+#   clear here -- but no pass it calls more than 80% cloudy has ever been usable over the box,
+#   with the worst kept one at 47.7% over the 784-pass record.
+# - the texture of the browse image over the box, against the most textured browse within a
+#   month.  Relative, not absolute, because the browse stretch is not calibrated: this is the
+#   same idea as the classifier's own anchor rule, one resolution coarser.  The cut is set well
+#   below where it starts to bite: over those 179 passes the least textured usable image sat at
+#   0.41 of the best nearby, and 0.45 would have cost four of them, so 0.30 buys a margin for
+#   the price of about five percentage points of rejection.
+#
+# KNOWN LIMIT of the browse rule: it weakens as the surface smooths, because it is a texture
+# measurement and smooth snow has little.  Measured over the demo box, cloud drops the texture
+# of the roughest ground by 7.5 times the clear-day scatter but of the smoothest by only 3.0;
+# and the rule's rank correlation with the full verdict falls from 0.80 over a 24 km box that is
+# all glacier to 0.53 over a 60 km box of which 30% is snow the classifier will not judge at
+# all.  Over an interior ice-sheet box, expect it to say little: pass --no-browse there and let
+# the catalogue cut, which makes no texture assumption and held at 0.82 on both boxes, do the
+# work.  A reference-based browse score seeded from the catalogue's own clear passes held at
+# 0.72 on the smooth box and is the thing to try if this is ever needed inland.
+BROWSE_CC = 80.0         # reject a pass the catalogue calls at least this cloudy
+BROWSE_REL = 0.30        # reject a pass whose browse texture is below this share of the best nearby
+BROWSE_DAYS = 30         # ... within this many days
+BROWSE_STEP = 250.0      # m between sample points: the browse pixel is ~256 m
+
+
+def _vsi_bytes(path: str) -> bytes | None:
+    """Read a whole small file from the requester-pays bucket, or None if it is not there."""
+    from osgeo import gdal
+    gdal.UseExceptions()
+    with gdal.config_options({"AWS_REQUEST_PAYER": "requester", "AWS_NO_SIGN_REQUEST": "NO",
+                              "CPL_LOG": "/dev/null"}):
+        f = gdal.VSIFOpenL(path, "rb")
+        if f is None:
+            return None
+        try:
+            gdal.VSIFSeekL(f, 0, 2)
+            n = gdal.VSIFTellL(f)
+            gdal.VSIFSeekL(f, 0, 0)
+            return gdal.VSIFReadL(1, n, f)
+        finally:
+            gdal.VSIFCloseL(f)
+
+
+def browse_grid(name: str):
+    """Points on the ROI box at which the browse images are sampled, in the ROI's projection."""
+    x0, y0, x1, y1 = polygon(name).bounds
+    return np.meshgrid(np.arange(x0 + BROWSE_STEP / 2, x1, BROWSE_STEP),
+                       np.arange(y1 - BROWSE_STEP / 2, y0, -BROWSE_STEP))
+
+
+def browse_texture(args) -> tuple[str, float, float]:
+    """``(key, texture, seen)`` of one overpass from its scenes' browse JPEGs.
+
+    *texture* is the standard deviation of the browse grey values over the box after removing a
+    smooth background, on the JPEG's own 0-255 scale; *seen* is the share of the box the browse
+    images cover.  NaN when no browse image could be read, which never rejects the overpass.
+    """
+    import io
+    import json
+
+    from PIL import Image
+    from pyproj import Transformer
+    from scipy import ndimage as ndi
+
+    key, ids, name = args
+    X, Y = browse_grid(name)
+    grey = np.full(X.shape, np.nan, "float32")
+    for pid in ids.split(";"):
+        p, r, y = pid[10:13], pid[13:16], pid[17:21]
+        base = f"/vsis3/{S3[5:]}/{y}/{p}/{r}/{pid}/{pid}"
+        jpg, meta = _vsi_bytes(base + "_thumb_large.jpeg"), _vsi_bytes(base + "_stac.json")
+        if jpg is None or meta is None:
+            continue
+        d = json.loads(meta)["properties"]
+        T, shape, epsg = d["proj:transform"], d["proj:shape"], d["proj:epsg"]
+        im = np.asarray(Image.open(io.BytesIO(jpg)).convert("RGB"), dtype="float32").mean(-1)
+        u, v = Transformer.from_crs(EPSG, epsg, always_xy=True).transform(X, Y)
+        c = np.round((u - T[2]) / T[0] * (im.shape[1] / shape[1])).astype(int)
+        rr = np.round((v - T[5]) / T[4] * (im.shape[0] / shape[0])).astype(int)
+        ok = (c >= 0) & (c < im.shape[1]) & (rr >= 0) & (rr < im.shape[0])
+        g = np.where(ok, im[np.clip(rr, 0, im.shape[0] - 1), np.clip(c, 0, im.shape[1] - 1)], np.nan)
+        grey = np.where(np.isfinite(grey), grey, np.where(g > 0, g, np.nan))   # 0 is the scene's fill
+    seen = np.isfinite(grey)
+    if seen.mean() < 0.5:
+        return key, np.nan, float(seen.mean())
+    # Measure away from the scene boundary.  A swath edge is a hard dark step, and it carries
+    # more contrast than anything on the snow: left in, it reports a cloud deck crossed by one
+    # scene edge as the most textured pass of the month.  Eroding 4 browse pixels (~1 km) off
+    # the valid area lifts the rank correlation with the full verdict from 0.80 to 0.89.
+    m = ndi.binary_erosion(seen, iterations=4)
+    if m.mean() < 0.3:
+        return key, np.nan, float(seen.mean())
+    x = np.where(seen, grey, np.nanmean(grey))
+    return key, float(np.std((x - ndi.gaussian_filter(x, 2.0))[m])), float(seen.mean())
+
+
+def triage(inv: pd.DataFrame, name: str, workers: int = 8, browse: bool = True,
+           catalogue: bool = True) -> pd.DataFrame:
+    """Add ``skip`` and ``skip_why`` to the inventory: the overpasses not worth downloading.
+
+    Only rows already marked ``use`` are considered, and a row with no evidence is kept.  Both
+    rules can be turned off, and over interior ice both should be: see the note above.
+    """
+    inv = inv.copy()
+    inv["skip_why"] = ""
+    cand = inv.use.to_numpy() if "use" in inv else np.ones(len(inv), bool)
+    if catalogue:
+        inv.loc[cand & (inv.catalog_cc > BROWSE_CC), "skip_why"] = f"catalogue cc > {BROWSE_CC:.0f}%"
+
+    if browse:
+        todo = inv[cand & (inv.skip_why == "")]
+        with ProcessPoolExecutor(workers) as ex:
+            got = dict()
+            for key, tex, seen in ex.map(browse_texture,
+                                         [(r.key, r.ids, name) for r in todo.itertuples()]):
+                got[key] = tex
+        inv["browse_texture"] = inv.key.map(got)
+        t = pd.DatetimeIndex(pd.to_datetime(inv.date, utc=True, format="ISO8601")).asi8 / 86400e9
+        tex = inv.browse_texture.to_numpy(dtype=float)
+        best = np.array([np.nanmax(np.where(np.abs(t - ti) <= BROWSE_DAYS, tex, np.nan))
+                         if np.isfinite(np.where(np.abs(t - ti) <= BROWSE_DAYS, tex, np.nan)).any()
+                         else np.nan for ti in t])
+        with np.errstate(invalid="ignore"):
+            rel = tex / best
+        inv["browse_rel"] = rel
+        thin = cand & (inv.skip_why == "").to_numpy() & np.isfinite(rel) & (rel < BROWSE_REL)
+        inv.loc[thin, "skip_why"] = f"browse texture < {BROWSE_REL:g} x the best within {BROWSE_DAYS} d"
+
+    inv["skip"] = cand & (inv.skip_why != "").to_numpy()
+    return inv
+
+
+def selected(inv: pd.DataFrame) -> pd.DataFrame:
+    """The overpasses to download: usable, and not rejected by :func:`triage`."""
+    keep = inv.use.to_numpy() if "use" in inv else np.ones(len(inv), bool)
+    if "skip" in inv:
+        keep = keep & ~inv.skip.fillna(False).to_numpy()
+    return inv[keep]
+
+
 def fetch(key: str, ids: str, sun_el: float, name: str) -> tuple[str, str]:
     """Read one overpass from S3 and cache its frame, QA and red spectra."""
     logging.basicConfig(level=logging.WARNING)
@@ -214,6 +367,17 @@ if __name__ == "__main__":
           f"({', '.join(f'{y}: {n}' for y, n in todo.groupby('season').size().items())})", flush=True)
     if "--inventory-only" in sys.argv:
         sys.exit()
+
+    if "--no-triage" not in sys.argv and "skip" not in inv:     # ~1 min, saves a third of the download
+        print(f"triage of {len(todo)} overpasses on their browse images", flush=True)
+        inv = triage(inv, name, workers=max(workers, 8), browse="--no-browse" not in sys.argv,
+                     catalogue="--no-catalogue" not in sys.argv)
+        inv.to_csv(inventory_file(name), index=False)
+        why = inv[inv.skip].skip_why.value_counts()
+        print(f"  skipping {int(inv.skip.sum())} of {len(todo)}: "
+              f"{'; '.join(f'{n} on {w}' for w, n in why.items()) or 'none'}", flush=True)
+    todo = selected(inv)
+
     todo = todo[[not (cache_dir(name) / (k.replace(" ", "_") + ".npz")).exists() for k in todo.key]]
     print(f"{len(todo)} to fetch with {workers} workers", flush=True)
     n_fail = 0
