@@ -192,6 +192,7 @@ BROWSE_CC = 80.0         # reject a pass the catalogue calls at least this cloud
 BROWSE_REL = 0.30        # reject a pass whose browse texture is below this share of the best nearby
 BROWSE_DAYS = 30         # ... within this many days
 BROWSE_STEP = 250.0      # m between sample points: the browse pixel is ~256 m
+BROWSE_EDGE = 4          # browse pixels (~1 km) left out along a scene boundary: see browse_texture
 
 
 def _vsi_bytes(path: str) -> bytes | None:
@@ -219,12 +220,16 @@ def browse_grid(name: str):
                        np.arange(y1 - BROWSE_STEP / 2, y0, -BROWSE_STEP))
 
 
-def browse_texture(args) -> tuple[str, float, float]:
-    """``(key, texture, seen)`` of one overpass from its scenes' browse JPEGs.
+def browse_grey(ids: str, name: str, trim: int = 0) -> np.ndarray:
+    """An overpass's browse JPEGs sampled on :func:`browse_grid`: 0-255 grey, NaN where none.
 
-    *texture* is the standard deviation of the browse grey values over the box after removing a
-    smooth background, on the JPEG's own 0-255 scale; *seen* is the share of the box the browse
-    images cover.  NaN when no browse image could be read, which never rejects the overpass.
+    The scenes of one overpass are stitched first come, first served, and a JPEG's fill is not
+    exactly 0 near its edge: compression leaves a band of values 1-20 there, which wins over the
+    next scene's real data and draws a dark seam across the box, where :func:`browse_texture`'s
+    edge erosion cannot see it (nothing is missing).  *trim* > 0 drops that many browse pixels
+    off each scene's own fill edge before stitching.  It is off in :func:`triage`: at Umiamako it
+    moves the rank correlation only from 0.84 to 0.86 (6 px), see
+    gl_water_workflow/triage_examples.py.
     """
     import io
     import json
@@ -233,7 +238,6 @@ def browse_texture(args) -> tuple[str, float, float]:
     from pyproj import Transformer
     from scipy import ndimage as ndi
 
-    key, ids, name = args
     X, Y = browse_grid(name)
     grey = np.full(X.shape, np.nan, "float32")
     for pid in ids.split(";"):
@@ -245,12 +249,30 @@ def browse_texture(args) -> tuple[str, float, float]:
         d = json.loads(meta)["properties"]
         T, shape, epsg = d["proj:transform"], d["proj:shape"], d["proj:epsg"]
         im = np.asarray(Image.open(io.BytesIO(jpg)).convert("RGB"), dtype="float32").mean(-1)
+        if trim:
+            im = np.where(ndi.binary_erosion(ndi.binary_fill_holes(im > 0), iterations=trim), im, 0)
         u, v = Transformer.from_crs(EPSG, epsg, always_xy=True).transform(X, Y)
         c = np.round((u - T[2]) / T[0] * (im.shape[1] / shape[1])).astype(int)
         rr = np.round((v - T[5]) / T[4] * (im.shape[0] / shape[0])).astype(int)
         ok = (c >= 0) & (c < im.shape[1]) & (rr >= 0) & (rr < im.shape[0])
         g = np.where(ok, im[np.clip(rr, 0, im.shape[0] - 1), np.clip(c, 0, im.shape[1] - 1)], np.nan)
         grey = np.where(np.isfinite(grey), grey, np.where(g > 0, g, np.nan))   # 0 is the scene's fill
+    return grey
+
+
+def browse_texture(args) -> tuple[str, float, float]:
+    """``(key, texture, seen)`` of one overpass from its scenes' browse JPEGs.
+
+    *args* is ``(key, ids, name)``, or ``(key, ids, name, trim)`` for :func:`browse_grey`'s *trim*.
+
+    *texture* is the standard deviation of the browse grey values over the box after removing a
+    smooth background, on the JPEG's own 0-255 scale; *seen* is the share of the box the browse
+    images cover.  NaN when no browse image could be read, which never rejects the overpass.
+    """
+    from scipy import ndimage as ndi
+
+    key, ids, name, *trim = args
+    grey = browse_grey(ids, name, *trim)
     seen = np.isfinite(grey)
     if seen.mean() < 0.5:
         return key, np.nan, float(seen.mean())
@@ -258,7 +280,7 @@ def browse_texture(args) -> tuple[str, float, float]:
     # more contrast than anything on the snow: left in, it reports a cloud deck crossed by one
     # scene edge as the most textured pass of the month.  Eroding 4 browse pixels (~1 km) off
     # the valid area lifts the rank correlation with the full verdict from 0.80 to 0.89.
-    m = ndi.binary_erosion(seen, iterations=4)
+    m = ndi.binary_erosion(seen, iterations=BROWSE_EDGE)
     if m.mean() < 0.3:
         return key, np.nan, float(seen.mean())
     x = np.where(seen, grey, np.nanmean(grey))
