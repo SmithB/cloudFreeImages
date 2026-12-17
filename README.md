@@ -193,7 +193,10 @@ bucket's keys instead, with the same options and bit-identical results.
 ## A Greenland glacier, where agreement stops working
 
 `notebooks/gl_*.py` do the same job for **Umiamako** (Umiammakku Isbræ, 71.7° N
-52.4° W), for any polygon in `greenland_ROI_polys.geojson`:
+52.4° W), for any polygon in `greenland_ROI_polys.geojson`.
+`notebooks/gl_water_workflow.ipynb` walks through the whole pipeline on a small
+box, and [SETUP.md](SETUP.md) says how to get it running on a new machine — on
+NASA MAAP, one `pip` command and one 25 MB download:
 
 ```bash
 cd notebooks
@@ -260,9 +263,11 @@ mosaics stop with Dec 2022–Nov 2023, so later seasons fall back to
 pixels non-ice in any slice inside the season, less *land* — pixels non-ice in
 every slice that GRIMP gave a velocity in every year it covers. Over 2019–23,
 where both routes exist, they agree to within 1–3 km² of ~25. NSIDC hands out temporary S3 credentials against the
-EarthData login in `~/.netrc`, cached in `~/.cache/cloudfree`; GDAL takes
-credentials from the process environment, so **a process that reads GRIMP must
-not also read the requester-pays Landsat bucket** — those are two identities.
+EarthData login in `~/.netrc` — or, on NASA MAAP, against the EarthData account
+behind the MAAP login, through `maap-py` — cached in `~/.cache/cloudfree`. GDAL
+takes credentials from the process environment, and they are not the identity
+that should read (and pay for) the requester-pays Landsat bucket, so
+`gl_grimp.read` puts them there only for the duration of each read.
 
 `QA_PIXEL` is cached beside every overpass as a baseline, and the baseline does
 not hold: USGS Fmask flags a clear 2020-04-01 at 15 % while giving visibly
@@ -458,11 +463,20 @@ Conda is the practical route, because the imagery downloader needs the
 libraries:
 
 ```bash
-mamba env create -f environment.yml -p ~/envs/cloudfree
-~/envs/cloudfree/bin/python -m pip install -e . --no-deps
-~/envs/cloudfree/bin/python -m ipykernel install --user \
-    --name cloudfree --display-name "cloudFreeImages"
+mamba env create -f environment.yml -p ~/.conda/envs/cloudfree
+~/.conda/envs/cloudfree/bin/python -m pip install -e . --no-deps
+~/.conda/envs/cloudfree/bin/python -m ipykernel install --user \
+    --name cloudfree --display-name "cloudFreeImages" \
+    --env PROJ_DATA ~/.conda/envs/cloudfree/share/proj \
+    --env GDAL_DATA ~/.conda/envs/cloudfree/share/gdal \
+    --env GDAL_DRIVER_PATH ~/.conda/envs/cloudfree/lib/gdalplugins
 ```
+
+The `--env` lines matter on a JupyterHub whose server runs from another conda
+environment: a kernel inherits the server's `PROJ_DATA`, and with another PROJ
+version's database every reprojection fails. On NASA MAAP the stock kernel
+already has GDAL and everything else, and `python -m pip install --user -e
+".[download,viz]"` is all it takes; [SETUP.md](SETUP.md) has both routes.
 
 Pip alone is enough for the core analysis, which needs no GDAL:
 
@@ -470,7 +484,7 @@ Pip alone is enough for the core analysis, which needs no GDAL:
 pip install -e '.[viz]'
 ```
 
-> **On JupyterHub**, install into persistent storage (`~/envs/...`), not the
+> **On JupyterHub**, install into persistent storage (`~/.conda/envs/...`, or `pip install --user`), not the
 > base environment at `/srv/conda`. That one lives on the container overlay
 > and is discarded whenever the server restarts, which leaves a stale
 > `cloudFreeImages.egg-info/` behind in the repo — enough for `pip show` to
@@ -482,7 +496,7 @@ The texture cloud test, and the imagery it runs on:
 
 | module | role |
 |---|---|
-| `fftspectra.py` | windowed-FFT power in octave wavelength bands; matches surfStats' `scale_map_fft2` to float32 |
+| `fftspectra.py` | windowed-FFT power in octave wavelength bands, plus (`scale_map`) their anisotropy: ratio `R` and direction `az`; matches surfStats' `scale_map_fft2` to float32, without needing surfStats |
 | `fftcloud.py` | the cloud test: clear references, per-scene illumination offsets, departure |
 | `solar.py` | where the sun was, to the accuracy the scene metadata claims; the illumination correction is fitted against it |
 | `spectral.py` | the earlier multi-band version, which judges a stack against its own clearest images |
