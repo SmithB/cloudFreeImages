@@ -193,7 +193,10 @@ bucket's keys instead, with the same options and bit-identical results.
 ## A Greenland glacier, where agreement stops working
 
 `notebooks/gl_*.py` do the same job for **Umiamako** (Umiammakku Isbræ, 71.7° N
-52.4° W), for any polygon in `greenland_ROI_polys.geojson`:
+52.4° W), for any polygon in `greenland_ROI_polys.geojson`.
+`notebooks/gl_water_workflow.ipynb` walks through the whole pipeline on a small
+box, and [SETUP.md](SETUP.md) says how to get it running on a new machine — on
+NASA MAAP, one `pip` command and one 25 MB download:
 
 ```bash
 cd notebooks
@@ -460,11 +463,20 @@ Conda is the practical route, because the imagery downloader needs the
 libraries:
 
 ```bash
-mamba env create -f environment.yml -p ~/envs/cloudfree
-~/envs/cloudfree/bin/python -m pip install -e . --no-deps
-~/envs/cloudfree/bin/python -m ipykernel install --user \
-    --name cloudfree --display-name "cloudFreeImages"
+mamba env create -f environment.yml -p ~/.conda/envs/cloudfree
+~/.conda/envs/cloudfree/bin/python -m pip install -e . --no-deps
+~/.conda/envs/cloudfree/bin/python -m ipykernel install --user \
+    --name cloudfree --display-name "cloudFreeImages" \
+    --env PROJ_DATA ~/.conda/envs/cloudfree/share/proj \
+    --env GDAL_DATA ~/.conda/envs/cloudfree/share/gdal \
+    --env GDAL_DRIVER_PATH ~/.conda/envs/cloudfree/lib/gdalplugins
 ```
+
+The `--env` lines matter on a JupyterHub whose server runs from another conda
+environment: a kernel inherits the server's `PROJ_DATA`, and with another PROJ
+version's database every reprojection fails. On NASA MAAP the stock kernel
+already has GDAL and everything else, and `python -m pip install --user -e
+".[download,viz]"` is all it takes; [SETUP.md](SETUP.md) has both routes.
 
 Pip alone is enough for the core analysis, which needs no GDAL:
 
@@ -472,7 +484,7 @@ Pip alone is enough for the core analysis, which needs no GDAL:
 pip install -e '.[viz]'
 ```
 
-> **On JupyterHub**, install into persistent storage (`~/envs/...`), not the
+> **On JupyterHub**, install into persistent storage (`~/.conda/envs/...`, or `pip install --user`), not the
 > base environment at `/srv/conda`. That one lives on the container overlay
 > and is discarded whenever the server restarts, which leaves a stale
 > `cloudFreeImages.egg-info/` behind in the repo — enough for `pip show` to

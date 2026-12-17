@@ -133,7 +133,10 @@ def ice_mask(T, shape):
     import rasterio
     from rasterio.warp import Resampling, reproject
     if not ICE_MASK.exists():
-        raise FileNotFoundError(f"{ICE_MASK} -- download it from {ICE_MASK_URL}")
+        raise FileNotFoundError(
+            f"{ICE_MASK} is missing (25 MB, {ICE_MASK_URL}).  Download it with\n"
+            f"    wget -P {ICE_MASK.parent} {ICE_MASK_URL}/files/{ICE_MASK.name}\n"
+            "(on NASA MAAP use wget: Zenodo has refused Python's requests from there)")
     with rasterio.open(ICE_MASK) as ds:
         times = np.array([float(ds.tags(i)["time"]) for i in range(1, ds.count + 1)])
         ice = np.zeros((ds.count,) + tuple(shape), "uint8")

@@ -1,11 +1,20 @@
 # Development environment for cloudFreeImages.
 #
-#   mamba env create -f environment.yml -p /home/jovyan/envs/cloudfree
-#   /home/jovyan/envs/cloudfree/bin/python -m pip install -e . --no-deps
+#   mamba env create -f environment.yml -p ~/.conda/envs/cloudfree
+#   ~/.conda/envs/cloudfree/bin/python -m pip install -e . --no-deps
+#   ~/.conda/envs/cloudfree/bin/python -m ipykernel install --user --name cloudfree \
+#       --display-name cloudFreeImages
 #
-# Install into persistent storage (e.g. /home/jovyan/envs), not the JupyterHub
-# base env at /srv/conda — that one lives on the container overlay and is lost
-# whenever the server restarts or the image is rebuilt.
+# Install into persistent storage under your home directory, never the
+# JupyterHub base env at /srv/conda — that one lives on the container overlay
+# and is lost whenever the server restarts or the image is rebuilt.  On MAAP,
+# /srv/conda/envs is writable and comes first in conda's envs_dirs, so a plain
+# `-n cloudfree` would put the env there and lose it; ~/.conda/envs is the
+# persistent one, and envs in it still show up by name in `conda env list`.
+#
+# On MAAP you usually do not need this env at all: the stock "Python 3" kernel
+# already carries every dependency (see SETUP.md).  Use it elsewhere, or when the
+# stock image changes under you.
 name: cloudfree
 channels:
   - conda-forge
@@ -43,6 +52,12 @@ dependencies:
   - rasterio>=1.3
   - pystac-client>=0.7
   - requests>=2.28
+  # The Greenland pipeline (notebooks/gl_*.py, gl_water_workflow.ipynb).
+  - shapely>=2.0
+  - affine>=2.3
+  - pillow>=9
+  # A working ffmpeg for gl_movie.py's .mp4 output.
+  - imageio-ffmpeg>=0.5
 
   # dev extra
   - pytest>=7
