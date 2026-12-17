@@ -6,7 +6,11 @@ output cell.  It is a CLI that loops in Python over windows, ~100 s for a
 2000 x 1666 image.  This module computes the same ``P`` output with every
 window of a block in one ``rfft2`` call, using surfStats' own ``az_lambda``,
 ``hanning2`` and band definitions, so the numbers are the CLI's (checked
-against its GeoTIFF output to float32 precision).
+against its GeoTIFF output to float32 precision).  Those two functions are
+copied below (:func:`az_lambda`, :func:`hanning2`, identical on surfStats'
+main and refactor branches) so that this package does not need surfStats
+installed; ``tests/test_fftspectra.py`` checks the copies against surfStats
+wherever it is.
 
 Geometry, with ``N_LW`` the largest scale in pixels:
 
@@ -45,9 +49,35 @@ class FFTGeometry:
     bins: np.ndarray         # (n_bands, N, N//2+1) bool
 
 
-def geometry(n_lw: int, dec: int | None = None) -> FFTGeometry:
-    from surfStats.scaleMap import az_lambda, hanning2
+def az_lambda(nx: int, ny: int, dx: float, fold: bool = False):
+    """``(az, L, kx, ky)`` of an FFT grid: azimuth and wavelength of every frequency bin.
 
+    Copied from ``surfStats.scaleMap.spec_utils.az_lambda``.  With *fold*, the x axis holds
+    only the non-negative frequencies, as ``rfft2`` returns them.
+    """
+    eps = 1e-10
+    ky_ax = 2 * np.pi * np.r_[eps, np.arange(1, ny / 2), np.arange(-ny / 2, 0.0)] / ny / dx
+    if fold:
+        kx_ax = 2 * np.pi * np.r_[eps, np.arange(1.0, nx / 2 + 1)] / nx / dx
+    else:
+        kx_ax = 2 * np.pi * np.r_[eps, np.arange(1.0, nx / 2), np.arange(-nx / 2, 0.0)] / nx / dx
+    kx, ky = np.meshgrid(kx_ax, ky_ax)
+    L = 2 * np.pi / np.sqrt(kx ** 2 + ky ** 2)
+    L[0, 0] = 2 * nx * dx
+    return np.arctan2(ky, kx), L, kx, ky
+
+
+def hanning2(n: int) -> np.ndarray:
+    """Radially symmetric (n, n) Hanning window, zero beyond radius n/2.  Copied from surfStats."""
+    x = np.arange(-(n / 2 - 0.5), (n / 2 - 0.5) + 1)
+    x, y = np.meshgrid(x, x)
+    r = np.sqrt(x ** 2 + y ** 2)
+    w = 0.5 + 0.5 * np.cos(2 * np.pi * r / (n + 1))
+    w[r > n / 2] = 0.0
+    return w
+
+
+def geometry(n_lw: int, dec: int | None = None) -> FFTGeometry:
     scales = 2.0 ** np.arange(1, 1 + int(np.log2(n_lw)))
     N = int(scales[-1] * 2)
     _, L, _, _ = az_lambda(N, N, 1, fold=True)
