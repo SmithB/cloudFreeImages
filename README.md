@@ -260,9 +260,11 @@ mosaics stop with Dec 2022–Nov 2023, so later seasons fall back to
 pixels non-ice in any slice inside the season, less *land* — pixels non-ice in
 every slice that GRIMP gave a velocity in every year it covers. Over 2019–23,
 where both routes exist, they agree to within 1–3 km² of ~25. NSIDC hands out temporary S3 credentials against the
-EarthData login in `~/.netrc`, cached in `~/.cache/cloudfree`; GDAL takes
-credentials from the process environment, so **a process that reads GRIMP must
-not also read the requester-pays Landsat bucket** — those are two identities.
+EarthData login in `~/.netrc` — or, on NASA MAAP, against the EarthData account
+behind the MAAP login, through `maap-py` — cached in `~/.cache/cloudfree`. GDAL
+takes credentials from the process environment, and they are not the identity
+that should read (and pay for) the requester-pays Landsat bucket, so
+`gl_grimp.read` puts them there only for the duration of each read.
 
 `QA_PIXEL` is cached beside every overpass as a baseline, and the baseline does
 not hold: USGS Fmask flags a clear 2020-04-01 at 15 % while giving visibly
