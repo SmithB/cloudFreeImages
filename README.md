@@ -496,7 +496,7 @@ The texture cloud test, and the imagery it runs on:
 
 | module | role |
 |---|---|
-| `fftspectra.py` | windowed-FFT power in octave wavelength bands; matches surfStats' `scale_map_fft2` to float32 |
+| `fftspectra.py` | windowed-FFT power in octave wavelength bands, plus (`scale_map`) their anisotropy: ratio `R` and direction `az`; matches surfStats' `scale_map_fft2` to float32, without needing surfStats |
 | `fftcloud.py` | the cloud test: clear references, per-scene illumination offsets, departure |
 | `solar.py` | where the sun was, to the accuracy the scene metadata claims; the illumination correction is fitted against it |
 | `spectral.py` | the earlier multi-band version, which judges a stack against its own clearest images |
