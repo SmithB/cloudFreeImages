@@ -44,7 +44,6 @@ from __future__ import annotations
 
 import argparse
 import json
-from concurrent.futures import ProcessPoolExecutor
 
 import numpy as np
 import pandas as pd
@@ -124,7 +123,7 @@ def scan(name: str, summ, c, fjord, workers: int = 4):
     W = np.empty((len(jobs),) + fjord.shape, bool)
     S = np.empty_like(W)
     n = fjord.size
-    with ProcessPoolExecutor(workers) as ex:
+    with gs.pool(workers) as ex:
         for i, (w, s) in enumerate(ex.map(one, jobs, chunksize=4)):
             W[i] = np.unpackbits(w, count=n).reshape(fjord.shape).astype(bool)
             S[i] = np.unpackbits(s, count=n).reshape(fjord.shape).astype(bool)

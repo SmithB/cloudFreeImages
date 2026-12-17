@@ -86,6 +86,30 @@ def grid(name: str):
     return (x0, y0, x1, y1), Affine(RES, 0, x0, 0, -RES, y1), shp
 
 
+def configure(roi_file=None, seasons=None, results=None) -> None:
+    """Point this module at another polygon file, list of seasons or results folder."""
+    global ROI_FILE, SEASONS, RESULTS
+    if roi_file is not None:
+        ROI_FILE = Path(roi_file)
+    if seasons is not None:
+        SEASONS = dict(seasons)
+    if results is not None:
+        RESULTS = Path(results)
+    polygon.cache_clear()
+    grid.cache_clear()
+
+
+def pool(workers: int) -> ProcessPoolExecutor:
+    """A process pool whose workers see this module's ROI_FILE, SEASONS and RESULTS as they are now.
+
+    The notebook sets those by assignment.  A worker forked from it inherits them, but under the
+    'spawn' and 'forkserver' start methods -- the defaults on macOS and Windows, and on Linux
+    from Python 3.14 -- a worker starts from a fresh import and would see this file's defaults.
+    """
+    return ProcessPoolExecutor(workers, initializer=configure,
+                               initargs=(Path(ROI_FILE).resolve(), SEASONS, Path(RESULTS).resolve()))
+
+
 def cache_dir(name: str) -> Path:
     return RESULTS / name.lower() / "cache"
 
@@ -309,7 +333,7 @@ def triage(inv: pd.DataFrame, name: str, workers: int = 8, browse: bool = True,
 
     if browse:
         todo = inv[cand & (inv.skip_why == "")]
-        with ProcessPoolExecutor(workers) as ex:
+        with pool(workers) as ex:
             got = dict()
             for key, tex, seen in ex.map(browse_texture,
                                          [(r.key, r.ids, name) for r in todo.itertuples()]):
@@ -410,7 +434,7 @@ if __name__ == "__main__":
     todo = todo[[not (cache_dir(name) / (k.replace(" ", "_") + ".npz")).exists() for k in todo.key]]
     print(f"{len(todo)} to fetch with {workers} workers", flush=True)
     n_fail = 0
-    with ProcessPoolExecutor(workers) as ex:
+    with pool(workers) as ex:
         futs = [ex.submit(fetch, r.key, r.ids, r.sun_el, name) for r in todo.itertuples()]
         for i, f in enumerate(as_completed(futs), 1):
             key, out = f.result()
